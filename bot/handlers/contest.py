@@ -10,6 +10,7 @@ from bot.ui import toast
 router = Router()  # داخل راوتر الكروبات
 answers = Router()
 
+RUNNING = "🧠 المسابقة شغّالة هسه، جاوبوا 👆"
 NO_QUESTIONS = "ماكو أسئلة كافية بهالمادة بعد. اكتبوا «مسابقة» وحدها، وتجي من كل المواد."
 
 
@@ -17,7 +18,7 @@ async def begin(bot: Bot, chat_id: int, thread_id: int | None, person_id: int | 
     """يفتح مسابقة. يرجع سبب الرفض، أو None إذا بدت."""
     settings, room, now = await chats.get(chat_id), await rooms.of_chat(chat_id), clock.epoch()
     if await contests.running(chat_id):
-        return "🧠 المسابقة شغّالة هسه، جاوبوا 👆"
+        return RUNNING
     if not boss:
         if settings["who"] == "admins":
             return "🔒 بهالكروب الأدمنية بس يفتحون المسابقات."
@@ -33,7 +34,7 @@ async def begin(bot: Bot, chat_id: int, thread_id: int | None, person_id: int | 
             return "☕ ما بقى وقت بهالاستراحة. بالجاية!"
     contest_id = await contests.open_one(chat_id, thread_id, person_id, code, limit)
     if not contest_id:
-        return NO_QUESTIONS
+        return RUNNING if await contests.running(chat_id) else NO_QUESTIONS
     await contests.announce(bot, contest_id)
     return None
 

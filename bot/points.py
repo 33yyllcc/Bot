@@ -67,6 +67,7 @@ BADGES = {
     "a56": ("🎯", "صاحب الهدف", "كملت هدف اليوم 7 مرات"),
     "a57": ("🃏", "الحافظ", "حفظت 50 بطاقة"),
     "a58": ("🏆", "بطل المسابقة", "فزت بمسابقة كروب لعبوا بيها 3 أو أكثر"),
+    "a59": ("📆", "المخطِّط", "كملت خطة مادة كاملة"),
     "a44": ("💎", "الثمين", "10 أوسمة"),
     "a45": ("🏅", "المتوج", "20 وسام"),
     "a46": ("🌌", "العالمي", "30 وسام"),
@@ -216,7 +217,8 @@ async def _earned(user_id: int) -> set[str] | None:
     invited = await db.value("SELECT COUNT(*) FROM users WHERE invited_by = ? AND invite_paid = 1", user_id)
     for badge, need in (("a49", 1), ("a50", 5), ("a51", 20)):
         give(badge, invited >= need)
-    for badge, key, need in (("a55", "fixed", 20), ("a56", "goals", 7), ("a57", "cards", 50), ("a58", "contests_won", 1)):
+    for badge, key, need in (("a55", "fixed", 20), ("a56", "goals", 7), ("a57", "cards", 50), ("a58", "contests_won", 1),
+                             ("a59", "plans_done", 1)):
         give(badge, await counted(user_id, key, "") >= need)
     give("a52", await db.value("SELECT 1 FROM room_people WHERE user_id = ? AND finished = 1 LIMIT 1", user_id))
     give("a53", await db.value(

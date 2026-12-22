@@ -26,6 +26,7 @@ from bot.handlers import (
     rooms,
     start,
     subjects,
+    syllabus,
     tasks,
     telegram_groups,
     timer,
@@ -38,7 +39,7 @@ def build_router() -> Router:
     root = Router()
     root.include_routers(
         errors.router, start.router, build_admin(), menu.router, subjects.router, exams.router, practice.router,
-        daily.router, timetable.router, cards.router, average.router,
+        daily.router, timetable.router, syllabus.router, cards.router, average.router,
         timer.router, rooms.router, room_tops.router, chat_panel.router, telegram_groups.inline, contest.answers,
         tasks.router,
         buddy.router, groups.router, invite.router, account.router, capsule.router, preferences.router, board.router,

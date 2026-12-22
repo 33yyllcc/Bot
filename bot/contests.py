@@ -53,14 +53,17 @@ async def subject(topic: str) -> library.Place | None:
 
 
 async def open_one(chat_id: int, thread_id: int | None, by: int | None, code: str, limit: int = QUESTIONS) -> int | None:
-    """مسابقة جديدة. None: ماكو أسئلة تكفي."""
+    """مسابقة جديدة. None: ماكو أسئلة تكفي، أو أكو وحدة شغّالة (اثنين كتبوها بنفس اللحظة)."""
     ids = await library.questions(code, for_poll=True)
     if len(ids) < FEWEST:
         return None
     chosen = random.sample(ids, min(limit, len(ids)))
-    return (await db.run(
-        "INSERT INTO contests (chat_id, thread_id, code, by_id, questions, next_at) VALUES (?, ?, ?, ?, ?, ?)",
-        chat_id, thread_id, code, by, ",".join(map(str, chosen)), clock.epoch() + START_IN)).id
+    async with db.tx():
+        if await running(chat_id):
+            return None
+        return (await db.run(
+            "INSERT INTO contests (chat_id, thread_id, code, by_id, questions, next_at) VALUES (?, ?, ?, ?, ?, ?)",
+            chat_id, thread_id, code, by, ",".join(map(str, chosen)), clock.epoch() + START_IN)).id
 
 
 async def name_of(contest) -> str:
@@ -116,10 +119,14 @@ async def _step(bot: Bot, contest_id: int) -> None:
 
 async def _ask(bot: Bot, contest, silent: int) -> None:
     ids, number = contest["questions"].split(","), contest["n"]
-    row = await db.one("SELECT * FROM questions WHERE id = ?", int(ids[number]))
-    if not row:  # انحذف والمسابقة شغّالة: ننتقل للي بعده
+
+    async def skip() -> None:
         ids.pop(number)
         await db.run("UPDATE contests SET questions = ? WHERE id = ?", ",".join(ids), contest["id"])
+
+    row = await db.one("SELECT * FROM questions WHERE id = ?", int(ids[number]))
+    if not row:  # انحذف والمسابقة شغّالة: ننتقل للي بعده
+        await skip()
         return
     options = library.options_of(row)
     random.shuffle(options)
@@ -140,7 +147,10 @@ async def _ask(bot: Bot, contest, silent: int) -> None:
         await chats.gone(contest["chat_id"])
         return
     except TelegramBadRequest as error:
-        log.warning("سؤال المسابقة ما نزل بالكروب %s: %s", contest["chat_id"], error)
+        log.warning("سؤال المسابقة %s ما نزل بالكروب %s: %s", row["id"], contest["chat_id"], error)
+        if not any(word in str(error).lower() for word in ("right", "forbidden")):  # العلة بهالسؤال وحده
+            await skip()
+            return
         await _close(contest["id"])
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(contest["chat_id"], NO_POLLS, message_thread_id=contest["thread_id"])

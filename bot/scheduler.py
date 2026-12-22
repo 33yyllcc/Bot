@@ -5,7 +5,7 @@ import logging
 
 from aiogram import Bot
 
-from bot import backup, broadcaster, clock, contests, people, plans, room_board, rooms, study
+from bot import backup, broadcaster, clock, contests, people, plans, room_board, rooms, study, syllabus
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
 from bot.handlers import telegram_groups
@@ -66,6 +66,7 @@ async def tidy(_: Bot) -> None:
     await backup.make_daily()
     await broadcaster.tidy()
     await contests.tidy()
+    await syllabus.tidy()
     await db.run("DELETE FROM counters WHERE day != '' AND day < ?", clock.day(-7))
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
     await db.run("DELETE FROM lessons WHERE date < ?", clock.day(-1))
@@ -132,7 +133,7 @@ async def champions(bot: Bot) -> None:
 
 
 JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays),
-        (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules),
+        (15, "syllabus", syllabus.remind), (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules),
         (19, "champions", champions), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
         (21, "streaks", streaks)]
 
@@ -148,16 +149,19 @@ async def due_jobs() -> list:
     return due
 
 
+async def start_jobs(bot: Bot) -> None:
+    for job in await due_jobs():
+        in_background(job(bot))
+
+
+EACH_ROUND = (study.tick, room_board.tick, telegram_groups.daily, contests.tick, plans.tick, start_jobs)
+
+
 async def run(bot: Bot) -> None:
     while True:
-        try:
-            await study.tick(bot)
-            await room_board.tick(bot)
-            await telegram_groups.daily(bot)
-            await contests.tick(bot)
-            await plans.tick(bot)
-            for job in await due_jobs():
-                in_background(job(bot))
-        except Exception:
-            log.exception("خطأ بالمواعيد")
+        for step in EACH_ROUND:
+            try:  # خطأ بوحدة ما يوگف الباقيات
+                await step(bot)
+            except Exception:
+                log.exception("خطأ بالمواعيد: %s.%s", step.__module__, step.__name__)
         await asyncio.sleep(EVERY)

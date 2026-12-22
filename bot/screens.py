@@ -4,7 +4,7 @@ from datetime import date
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot import clock, decks, invites, membership, mistakes, paused, people, plans, points, rooms, study
+from bot import clock, decks, invites, membership, mistakes, paused, people, plans, points, rooms, study, syllabus
 from bot.database import db
 from bot.room_board import name_of
 from bot.store import store
@@ -86,6 +86,8 @@ async def status_lines(user) -> str:
     if goal := await study.goal_line(user_id):
         lines.append(goal)
     lines += await plans.summary(user_id)
+    if mine := await syllabus.summary(user_id):
+        lines.append(mine)
     tasks = await db.value("SELECT COUNT(*) FROM student_tasks WHERE user_id = ? AND is_completed = 0", user_id)
     if tasks:
         lines.append(f"📝 باقيلك {count(tasks, 'task')}")

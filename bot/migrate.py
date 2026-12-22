@@ -101,6 +101,11 @@ CREATE TABLE IF NOT EXISTS mistakes (
     PRIMARY KEY (user_id, question_id));
 CREATE TABLE IF NOT EXISTS lessons (
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, day INTEGER, at TEXT, date TEXT, title TEXT, told TEXT);
+CREATE TABLE IF NOT EXISTS syllabuses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, exam TEXT, made TEXT);
+CREATE TABLE IF NOT EXISTS syllabus_units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER, name TEXT, code TEXT DEFAULT '', day TEXT,
+    done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS decks (
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, code TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS cards (
@@ -201,6 +206,8 @@ CREATE INDEX IF NOT EXISTS idx_mistakes_due ON mistakes(user_id, due);
 CREATE INDEX IF NOT EXISTS idx_lessons_user ON lessons(user_id);
 CREATE INDEX IF NOT EXISTS idx_lessons_day ON lessons(day, at);
 CREATE INDEX IF NOT EXISTS idx_lessons_date ON lessons(date);
+CREATE INDEX IF NOT EXISTS idx_syllabuses_user ON syllabuses(user_id);
+CREATE INDEX IF NOT EXISTS idx_syllabus_units ON syllabus_units(plan_id, done, day);
 CREATE INDEX IF NOT EXISTS idx_decks_user ON decks(user_id);
 CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, due);
 CREATE INDEX IF NOT EXISTS exams.idx_scores_user ON scores_history(user_id, target_id);

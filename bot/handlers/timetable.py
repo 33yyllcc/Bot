@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, points
+from bot import clock, points, syllabus
 from bot.database import db
 from bot.plans import day_name, exam_in, exams_of, hour, left_text, lessons_of, short_day
 from bot.ui import DAYS, HOME, OK, RED, ask, back, btn, clip, count, esc, kb, lesson_in, react, show, toast
@@ -56,9 +56,13 @@ async def screen(event, user_id: int, note: str | None = None) -> None:
             lines.append(f"• <b>{esc(row['title'])}</b>: {day_name(day)} ({left_text(day)})")
     if note:
         lines += ["", note]
+    subjects = await syllabus.of(user_id)
+    due = sum(plan["due"] for plan in subjects)
     add, exam = btn("➕ ضيف دروس", "plan_add"), btn("📝 موعد امتحان", "plan_exam")
-    rows = [add, [exam, btn("🗑 احذف منه", "plan_del")]] if lessons or exams else [[add, exam]]
-    await show(event, "\n".join(lines), kb(*rows, HOME))
+    await show(event, "\n".join(lines), kb(
+        btn("📆 خطة المواد" + (f" ({due})" if due else "") if subjects else "📆 قسّملي مادة على الأيام", "syl_menu"),
+        [add, exam],
+        [btn("🗑 احذف منه", "plan_del") if lessons or exams else None, HOME]))
 
 
 # ---------------------------------------------------------------- إضافة

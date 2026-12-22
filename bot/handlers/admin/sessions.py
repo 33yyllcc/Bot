@@ -39,6 +39,9 @@ async def screen(call: CallbackQuery, state: dict[str, bool]) -> None:
             LEFT JOIN room_people p ON p.room_id = r.id AND p.state IN ('in', 'idle') WHERE r.phase IN {rooms.LIVE}""")
     week = await db.one("SELECT COUNT(*) AS n, SUM(minutes) AS minutes FROM rooms WHERE phase = 'done' AND ended_at >= ?",
                         clock.epoch() - rooms.WEEK)
+    contests = await db.one(
+        """SELECT COUNT(DISTINCT c.id) AS n, COUNT(DISTINCT s.user_id) AS people FROM contests c
+           JOIN contest_scores s ON s.contest_id = c.id WHERE c.ended_at >= ?""", clock.epoch() - rooms.WEEK)
     groups = await db.value("SELECT COUNT(*) FROM chats WHERE active = 1")
     muted = await db.value("SELECT COUNT(*) FROM users WHERE room_mute = 1")
     prize, talk = store.get("room_points", rooms.BONUS_POINTS), store.get("room_talk", True)
@@ -47,6 +50,8 @@ async def screen(call: CallbackQuery, state: dict[str, bool]) -> None:
              + (f"، بيها {count(now['people'], 'student')}" if now["people"] else ""),
              f"📅 آخر 7 أيام: {count(week['n'], 'session') if week['n'] else 'ماكو'}"
              + (f" · {week['minutes']:,} دقيقة دراسة" if week["minutes"] else ""),
+             f"🧠 مسابقات آخر 7 أيام: {contests['n']}، لعبوا بيها {count(contests['people'], 'student')}"
+             if contests["n"] else None,
              f"💬 كروبات بيها البوت: {groups}", "", "<b>الجاهزية</b>",
              *[f"{'✅' if state[name] else '❌'} {label}" for name, label in chats.DOORS.items()]]
     left = [name for name, on in state.items() if not on]
@@ -55,7 +60,7 @@ async def screen(call: CallbackQuery, state: dict[str, bool]) -> None:
         lines += [f"• <code>{word}</code> ← {steps}" for word, steps in map(BY_HAND.get, left)]
     lines += ["", f"🏁 جائزة الإكمال: {count(prize, 'point') + f' عن كل {rooms.BONUS_EVERY} دقيقة' if prize else 'مطفية'}",
               f"📣 رسايل صاحب السشن للي بيه: {'شغّالة' if talk else 'مطفية'}"]
-    await show(call, "\n".join(lines), kb(
+    await show(call, "\n".join(line for line in lines if line is not None), kb(
         btn("🔧 شغّل الناقص", "rx_fix") if left else None,
         [btn("🏁 جائزة الإكمال", "rx_prize"), btn("📣 طفّي الرسايل" if talk else "📣 شغّل الرسايل", "rx_talk")],
         btn(f"💬 الكروبات ({groups})", "rx_chats_0"),

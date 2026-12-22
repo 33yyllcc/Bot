@@ -121,6 +121,8 @@ async def forget(user_id: int) -> None:
         await db.run("UPDATE rooms SET host_id = NULL WHERE host_id = ?", user_id)
         await db.run("DELETE FROM cards WHERE deck_id IN (SELECT id FROM decks WHERE user_id = ?)", user_id)
         await db.run("DELETE FROM decks WHERE user_id = ?", user_id)
+        await db.run("DELETE FROM syllabus_units WHERE plan_id IN (SELECT id FROM syllabuses WHERE user_id = ?)", user_id)
+        await db.run("DELETE FROM syllabuses WHERE user_id = ?", user_id)
         await db.run("DELETE FROM fsm WHERE key LIKE ?", f"%:{user_id}")
         for table in ("users", "daily_answers_log", "student_tasks", "study_timers", "study_history", "time_capsules",
                       "user_achievements", "points_log", "counters", "group_requests", "exams.scores_history",

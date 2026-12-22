@@ -1,8 +1,11 @@
 """مسابقة الأسئلة بالكروب: تبدي بكلمة، تنزل الأسئلة وحدها، والنتيجة والنقاط بالأخير."""
 
+import asyncio
 import random
+from datetime import UTC, datetime
 
 import pytest
+from aiogram import types as t
 from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from conftest import add_quiz
 
@@ -145,6 +148,26 @@ async def test_polls_are_not_allowed_here(world, group, hands):
     hands(seconds=10)
     await world.tick()
     assert "مانع الاستطلاعات" in group.screen and not await contests.running(-500)
+
+
+async def test_a_question_telegram_refuses_is_skipped(world, group, hands):
+    def refuse(method):
+        if method.question.startswith("[1/10]"):
+            raise TelegramBadRequest(method=method, message="Bad Request: POLL_QUESTION_INVALID")
+    world.tg.hooks["SendPoll"] = refuse
+    await group.say(group.ali, "مسابقة")
+    assert (await ask(world, hands, 10)) is None
+    assert (await ask(world, hands, 5)).question.startswith("[1/9]")
+
+
+async def test_two_people_start_at_the_same_moment(world, group):
+    async def write(phone):
+        await world.feed(message=t.Message(message_id=next(world.tg.ids), date=datetime.now(UTC), chat=group.chat,
+                                           from_user=phone.user, text="مسابقة"))
+    await asyncio.gather(write(group.ali), write(group.sara))
+    await world.settle()
+    assert await db.value("SELECT COUNT(*) FROM contests") == 1
+    assert sorted("10 أسئلة" in m.text for m in group.messages) == [False, True]
 
 
 async def test_a_network_cut_only_delays_it(world, group, hands):

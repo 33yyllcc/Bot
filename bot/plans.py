@@ -54,13 +54,12 @@ async def summary(user_id: int) -> list[str]:
     return lines
 
 
-def exam_in(line: str) -> tuple[str, date] | None:
-    """«كيمياء 3/1» ← أقرب 3/1 جاي."""
-    digits = line.strip().translate(ARABIC_DIGITS)
-    match = re.fullmatch(r"(.+?)\s+(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(20\d{2}))?", digits)
+def day_in(text: str) -> date | None:
+    """«3/1» ← أقرب 3/1 جاي. و«3/1/2027» مثل ما هو. الماضي والبعيد كلش: None."""
+    match = re.fullmatch(r"(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(20\d{2}))?", text.strip().translate(ARABIC_DIGITS))
     if not match:
         return None
-    title, day, month, year = match.groups()
+    day, month, year = match.groups()
     today = clock.today()
     try:
         when = date(int(year or today.year), int(month), int(day))
@@ -68,7 +67,14 @@ def exam_in(line: str) -> tuple[str, date] | None:
             when = date(today.year + 1, int(month), int(day))
     except ValueError:
         return None
-    return (title, when) if today <= when <= today + timedelta(days=400) else None
+    return when if today <= when <= today + timedelta(days=400) else None
+
+
+def exam_in(line: str) -> tuple[str, date] | None:
+    """«كيمياء 3/1» ← (كيمياء، أقرب 3/1 جاي)."""
+    match = re.fullmatch(r"(.+?)\s+([\d٠-٩۰-۹]{1,2}\s*[/\-.].+)", line.strip())
+    when = day_in(match[2]) if match else None
+    return (match[1], when) if when else None
 
 
 # ---------------------------------------------------------------- التذكير
@@ -90,9 +96,9 @@ async def tick(bot: Bot) -> None:
         now.weekday(), since, now.strftime("%H:%M"), clock.day())
     texts: dict[int, list[str]] = {}
     for row in due:
-        await db.run("UPDATE lessons SET told = ? WHERE id = ?", clock.day(), row["id"])
         texts.setdefault(row["user_id"], []).append(esc(row["title"]))
     if texts:
+        await db.run(f"UPDATE lessons SET told = ? WHERE id IN ({','.join(str(row['id']) for row in due)})", clock.day())
         markup = kb(btn("⏱ ابدي سشن", "timer_menu"), [btn("👥 سشن جماعي", "rooms_menu"), btn("📅 جدولي", "plan_menu")])
         in_background(send_paced(bot, list(texts), lambda user_id: bot.send_message(
             user_id, f"⏰ <b>هسه وقت: {' و'.join(texts[user_id])}</b>\n\nحسب جدولك. نبدي؟", reply_markup=markup)))
