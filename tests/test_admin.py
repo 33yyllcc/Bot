@@ -8,13 +8,13 @@ import pytest
 from aiogram import types as t
 from conftest import FOUNDER, add_quiz
 
-from bot import backup, broadcaster
+from bot import backup
 from bot.config import ROOT, config
 from bot.database import db
 from bot.store import store
 
 # أزرار تشتغل وهو بنص خطوة بس: إلها اختباراتها بـ test_students و test_adding
-STEPS = ("xa_", "xn_", "xq_", "xc_", "xz_", "w_", "lc_", "aq_quiz_", "aq_done", "qk_", "act_")
+STEPS = ("xa_", "xn_", "xq_", "xc_", "xz_", "w_", "lc_", "aq_quiz_", "aq_done", "qk_", "act_", "cast_")
 ADMIN_FILES = sorted((ROOT / "bot" / "handlers" / "admin").glob("*.py"))
 
 
@@ -154,7 +154,7 @@ async def test_bad_link_is_refused_and_never_kills_the_menu(world, founder, ali)
     assert await db.value("SELECT url FROM buttons") == "https://t.me/my_channel"
     await db.run("UPDATE exams.buttons SET url = 'خربان'")
     await ali.say("/menu")
-    assert "هلا" in ali.screen and not [b for b in ali.buttons() if b.text == "قناة"]
+    assert "ستريك" in ali.screen and not [b for b in ali.buttons() if b.text == "قناة"]
 
 
 async def test_deleting_a_menu_takes_its_children(world, founder):
@@ -180,7 +180,7 @@ async def test_texts_keep_their_format_and_can_be_reset(world, founder):
     assert "اقتباس" in await founder.press("text_main")
     await founder.press("text_reset_main")
     assert store.get("main_text") is None
-    assert "هلا" in await phone.say("/menu")
+    assert "الخير" in await phone.say("/menu") or "سهران" in phone.screen
 
 
 async def test_add_channel_checks_the_bot_is_admin(world, founder):
@@ -190,25 +190,6 @@ async def test_add_channel_checks_the_bot_is_admin(world, founder):
     await founder.say("https://t.me/news")
     row = await db.one("SELECT * FROM channels")
     assert (row["channel_id"], row["url"], row["title"]) == ("-100", "https://t.me/news", "القناة")
-
-
-async def test_broadcast_goes_once_to_everyone(world, founder, ali):
-    gone = await world.phone(11).register("سارة أحمد علي")
-    world.tg.blocked.add(gone.id)
-    await founder.press("broad_msg")
-    await founder.say("خبر مهم")
-    assert "طلاب" in founder.screen
-    calls = len(world.tg.calls)
-    go = next(b.callback_data for b in founder.buttons() if "ذيعها" in b.text)
-    await founder.press(go)
-    await founder.press(go)
-    await world.settle()
-    copies = [call.chat_id for call in world.tg.calls[calls:] if type(call).__name__ == "CopyMessage"]
-    assert sorted(copies) == [FOUNDER, 10, 11]
-    assert (await db.one("SELECT * FROM users WHERE user_id = 11"))["is_blocked"] == 1
-    assert "خلصت الإذاعة" in founder.screen
-    await broadcaster.resume(world.bot)
-    assert await db.value("SELECT COUNT(*) FROM broadcasts WHERE status = 'running'") == 0
 
 
 # ---------------------------------------------------------------- النسخ والاسترجاع

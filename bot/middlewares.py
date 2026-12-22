@@ -1,11 +1,13 @@
 """الطبقات اللي تمر بيها كل رسالة وكل ضغطة قبل ما توصل لأي قسم."""
 
+import contextlib
 import logging
 import time
 from collections import deque
 
 from aiogram import BaseMiddleware
 from aiogram.dispatcher.flags import get_flag
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, Message
 
 from bot import membership, paused, people, points, screens
@@ -88,6 +90,19 @@ class Gate(BaseMiddleware):
         if isinstance(event, Message):
             return (event.text or "").startswith("/start") or (state or "").startswith("Register:")
         return (event.data or "") in ("start_journey", "verify_final") or (event.data or "").startswith("reg_")
+
+
+class Tidy(BaseMiddleware):
+    """السؤال اللي انجاوب بكتابة تنشال أزراره (زر الإلغاء)، فما تبقى أزرار ميتة بالمحادثة."""
+
+    async def __call__(self, handler, event, data):
+        before = data.get("raw_state")
+        prompt = (await data["state"].get_data()).get("prompt") if before else None
+        result = await handler(event, data)
+        if prompt and await data["state"].get_state() != before:
+            with contextlib.suppress(TelegramAPIError):
+                await data["bot"].edit_message_reply_markup(chat_id=event.chat.id, message_id=prompt, reply_markup=None)
+        return result
 
 
 class FreshStep(BaseMiddleware):

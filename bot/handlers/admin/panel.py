@@ -7,7 +7,7 @@ import psutil
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import CallbackQuery
 
-from bot import ai, clock, updates
+from bot import clock, updates
 from bot.config import config
 from bot.database import db
 from bot.filters import FOUNDER_ONLY
@@ -24,8 +24,7 @@ async def panel(call: CallbackQuery, role) -> None:
     active = await db.value("SELECT COUNT(*) FROM users WHERE last_active_date = ?", clock.day())
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
         [btn("📊 الأرقام", "owner_stats", BLUE), btn("🖥 السيرفر", "server_stats", BLUE)],
-        [btn("📢 إذاعة", "broad_msg", BLUE), btn("↪️ إذاعة توجيه", "broad_fwd", BLUE)],
-        [btn("➕ إضافة محاضرات وأسئلة", "admin_panel", GREEN)],
+        [btn("📢 إذاعة", "broad_msg", BLUE), btn("➕ إضافة محتوى", "admin_panel", GREEN)],
         [btn("👥 الكادر", "staff_menu", BLUE), btn("⚙️ الإعدادات", "settings_main", BLUE)],
         [btn("💾 نسخة احتياطية", "owner_backup", GREEN), btn("📤 استرجاع", "owner_restore", RED)],
         [btn("⬇️ تحديث البوت", "owner_update", GREEN) if role == FOUNDER else None,
@@ -61,7 +60,6 @@ async def stats(call: CallbackQuery) -> None:
         """SELECT q.name, COUNT(*) AS n FROM scores_history h JOIN quizzes q ON q.id = h.target_id
            WHERE h.attempt_date >= ? GROUP BY q.id ORDER BY n DESC LIMIT 1""", week)
     minutes = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE session_date >= ?", week, default=0)
-    asked = await db.one("SELECT COUNT(*) AS people, SUM(n) AS n FROM counters WHERE key = 'ai' AND day = ?", clock.day())
     questions = await db.value("SELECT COUNT(*) FROM questions")
     quizzes = await db.value("SELECT COUNT(*) FROM quizzes")
     groups = await db.value("SELECT COUNT(*) FROM study_groups")
@@ -73,7 +71,6 @@ async def stats(call: CallbackQuery) -> None:
         f"📝 امتحانات هالأسبوع: <b>{exams['n']:,}</b>" + (f" (المعدل {exams['average']:.0f}%)" if exams["n"] else ""),
         f"🔝 أكثر امتحان: {esc(top['name'])} ({top['n']:,})" if top else None,
         f"⏱ دراسة هالأسبوع: {duration(minutes)}",
-        f"🤖 أسئلة المساعد اليوم: {asked['n'] or 0:,} من {count(asked['people'], 'student')}", "",
         f"📚 {quizzes:,} امتحان، {questions:,} سؤال   👥 {groups:,} مجموعة",
     ]
     await show(call, "\n".join(line for line in lines if line is not None), kb(
@@ -93,8 +90,6 @@ async def server(call: CallbackQuery) -> None:
         f"🤖 البوت يشتغل من: {days}{duration(up % 1440)}", f"🗄 حجم البيانات: {size:.1f} MB",
         f"🐍 Python {platform.python_version()}",
     ]
-    if accounts := ai.status():
-        lines += ["", "<b>المساعد الذكي</b>", *accounts]
     if disk.percent > 90:
         lines += ["", "⚠️ القرص شبه ممتلئ."]
     await show(call, "\n".join(lines), kb(btn("🔄 حدّث", "server_stats", BLUE), back("owner_panel")))

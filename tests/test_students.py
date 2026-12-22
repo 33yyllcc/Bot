@@ -6,10 +6,9 @@ import pytest
 from aiogram import types as t
 from conftest import FOUNDER, add_quiz
 
-from bot import ai, clock, points, scheduler, study
+from bot import clock, points, scheduler, study
 from bot.config import config
 from bot.database import db
-from bot.store import store
 
 
 async def user(user_id: int):
@@ -200,7 +199,7 @@ async def test_daily_challenge(world, ali):
 
 async def test_timer_runs_and_pays(world, ali):
     await ali.press("timer_menu")
-    await ali.tap("25/5")
+    await ali.tap("25+5")
     assert "بدت السشن" in ali.screen
     await db.run("UPDATE study_timers SET started_at = started_at - 1500, ends_at = ends_at - 1500")
     await study.tick(world.bot)
@@ -370,55 +369,6 @@ async def test_every_badge_has_a_rule(world, ali):
     assert len(points.BADGES) == 48
     assert "من 48" in await ali.press("view_achievements_all")
     assert "حصادك" in await ali.press("view_weekly")
-
-
-# ---------------------------------------------------------------- المساعد الذكي
-
-@pytest.fixture
-def smart(monkeypatch):
-    asked = []
-
-    async def answer(text, picture=None, history=None):
-        asked.append((text, picture, list(history or [])))
-        return smart_answers.pop(0) if smart_answers else "الجواب: **v = d / t** و x_1 < 5"
-
-    smart_answers: list[str] = []
-    monkeypatch.setitem(config.ai_keys, "groq", "k")
-    monkeypatch.setattr(ai, "answer", answer)
-    return asked, smart_answers
-
-
-async def test_ai_keeps_the_thread_and_the_limit(world, ali, smart):
-    asked, _ = smart
-    store.set(ai_daily_limit=3)
-    await ali.press("ai_chat")
-    await ali.say("شنو السرعة؟")
-    assert "<b>v = d / t</b>" in ali.screen
-    await ali.say("اشرحها أبسط")
-    assert asked[1][2][0]["content"] == "شنو السرعة؟"
-    await ali.say(None, photo=[t.PhotoSize(file_id="pic", file_unique_id="u", width=9, height=9)], caption="حلها")
-    assert asked[2][1] == b"JPEG"
-    assert "باچر" in await ali.say("بعد سؤال")
-    assert len(asked) == 3
-
-
-@pytest.mark.parametrize("reply", ["**خط *غريب** _x", "```\ncode <b> & ```", "[a](http://x", "ا" * 9000, "<script>&nbsp;"])
-async def test_ai_answer_always_arrives(world, ali, smart, reply):
-    smart[1].append(reply)
-    await ali.press("ai_chat")
-    before = len(ali.messages)
-    await ali.say("سؤال")
-    assert len(ali.messages) > before
-
-
-async def test_ai_failure_costs_nothing(world, ali, smart, monkeypatch):
-    async def fail(*_):
-        raise ai.AIError("المساعد واگع حالياً. وصل خبر للإدارة.", "⚠️ المساعد ما يجاوب")
-    monkeypatch.setattr(ai, "answer", fail)
-    await ali.press("ai_chat")
-    assert "واگع" in await ali.say("سؤال")
-    assert await ai.left(10) == ai.daily_limit()
-    assert "المساعد" in world.phone(FOUNDER).everything()
 
 
 # ---------------------------------------------------------------- الباقي

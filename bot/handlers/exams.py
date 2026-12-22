@@ -15,6 +15,7 @@ router = Router()
 
 LETTERS = ("أ", "ب", "ج", "د")
 SHORT = 24  # خيار أطول من هذا ينكتب بالرسالة، والزر يصير حرف
+TRACK = 12  # لحد هالعدد كل سؤال إله نقطة ملونة
 
 
 class Exam(StatesGroup):
@@ -71,6 +72,7 @@ async def begin(call: CallbackQuery, state: FSMContext, user, raw_state: str | N
     await state.set_data({
         "sid": people.new_code(4), "row": row.id, "quiz": quiz["id"], "name": quiz["name"], "ids": ids, "n": 0,
         "score": 0, "run": 0, "best_run": 0, "first": first, "began": clock.epoch(), "wrong": [], "open": False,
+        "marks": "",
     })
     await ask_question(call, state)
 
@@ -117,8 +119,13 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
 
 
 def head(data: dict) -> str:
-    total = len(data["ids"])
-    return f"❓ <b>سؤال {data['n'] + 1} من {total}</b>\n{bar(data['n'], total)}"
+    """رقم السؤال، وتحته مسار الأجوبة: أخضر للصح وأحمر للغلط. الامتحان الطويل ياخذ شريط."""
+    total, marks = len(data["ids"]), data.get("marks")
+    if marks is None or total > TRACK:
+        track = bar(data["n"], total)
+    else:
+        track = "".join("🟢" if mark == "1" else "🔴" for mark in marks) + "⚪" * max(total - len(marks), 0)
+    return f"❓ <b>سؤال {data['n'] + 1} من {total}</b>\n{track}"
 
 
 async def current(call: CallbackQuery, state: FSMContext, sid: str) -> dict | None:
@@ -139,6 +146,8 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
     chosen, right = data["options"][int(choice)], data["right"]
     good = chosen == right
     data["open"] = False
+    if "marks" in data:
+        data["marks"] += "1" if good else "0"
     data["run"] = data["run"] + 1 if good else 0
     data["best_run"] = max(data["best_run"], data["run"])
     if good:
@@ -204,6 +213,16 @@ def verdict(share: float) -> str:
     return "📖 <b>ولا يهمك، راجع الموضوع وجرب مرة ثانية.</b>"
 
 
+async def ahead_of(quiz_id: int, user_id: int, share: float) -> int | None:
+    """نسبة اللي حلّوه بأول محاولة ودرجتهم أقل. تنگال بس إذا تفرّح: نص الطلاب أو أكثر، ومن 5 محاولات وفوق."""
+    others = await db.one(
+        """SELECT COUNT(*) AS n, SUM(score * 1.0 / total_questions < ?) AS below FROM scores_history
+           WHERE target_id = ? AND counted = 1 AND finished = 1 AND total_questions > 0 AND user_id != ?""",
+        share, quiz_id, user_id)
+    beaten = round(100 * (others["below"] or 0) / others["n"]) if others["n"] >= 5 else 0
+    return beaten if beaten >= 50 else None
+
+
 async def finish(call: CallbackQuery, state: FSMContext) -> None:
     bot: Bot = call.bot
     data = await state.get_data()
@@ -217,6 +236,11 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
              f"⏱ {seconds // 60}:{seconds % 60:02d}"]
     if data["first"] and score:
         lines.append(f"⭐ +{count(score, 'point')}")
+    effect = None
+    if done and total:
+        effect = "party" if share == 1 else "fire" if share >= 0.8 else None
+        if data["first"] and (beaten := await ahead_of(data["quiz"], call.from_user.id, share)):
+            lines.append(f"📊 أحسن من {beaten}% من اللي حلّوه")
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
     markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("📚 المواد", "exams_menu"), HOME])
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
@@ -224,14 +248,14 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
     if review:
         full = body + "\n\n🔍 <b>أخطائك:</b>\n<blockquote expandable>" + "\n\n".join(review) + "</blockquote>"
         if len(full) <= 4000:
-            await show(call, full, markup)
+            await show(call, full, markup, effect=effect)
         else:
-            await show(call, body)
+            await show(call, body, effect=effect)
             parts = chunks("🔍 <b>أخطائك:</b>\n\n" + "\n\n".join(review))
             for place, part in enumerate(parts, 1):
                 await bot.send_message(call.from_user.id, part, reply_markup=markup if place == len(parts) else None)
     else:
-        await show(call, body, markup)
+        await show(call, body, markup, effect=effect)
     extra = ["a7"] if data["best_run"] >= 5 else []
     if done and seconds < 60 and total >= 3 and share >= 0.5:
         extra.append("a8")

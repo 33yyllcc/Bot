@@ -153,7 +153,7 @@ async def respond(call: CallbackQuery, bot: Bot, user) -> None:
     await show(call, text, kb(btn("👥 المجموعة", "group_menu", BLUE), HOME))
     if result == "yes":
         await notify(bot, request["user_id"], f"🎉 صرت عضو بمجموعة «{esc(request['name'])}»!",
-                     kb(btn("👥 شوف المجموعة", "group_menu", BLUE)))
+                     kb(btn("👥 شوف المجموعة", "group_menu", BLUE)), effect="party")
     elif result == "no":
         await notify(bot, request["user_id"], f"صاحب مجموعة «{esc(request['name'])}» ما قبل الطلب هالمرة.")
 

@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS broadcasts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, by_id INTEGER, message_id INTEGER, ref INTEGER,
     status TEXT DEFAULT 'running', last_id INTEGER DEFAULT 0,
     sent INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0, failed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS broadcast_messages (broadcast_id INTEGER, user_id INTEGER, message_id INTEGER);
 """
 
 EXAMS_TABLES = """
@@ -107,7 +108,8 @@ NEW_COLUMNS = {
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
         "last_place": "TEXT",
     },
-    "main.channels": {"title": "TEXT"},
+    "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0"},
+    "main.broadcasts": {"options": "TEXT", "at": "INTEGER DEFAULT 0"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {
         "phase": "TEXT DEFAULT 'idle'", "started_at": "INTEGER DEFAULT 0", "ends_at": "INTEGER DEFAULT 0",
@@ -138,6 +140,7 @@ CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id);
 CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_timers_due ON study_timers(phase, ends_at);
 CREATE INDEX IF NOT EXISTS idx_points_day ON points_log(day, user_id);
+CREATE INDEX IF NOT EXISTS idx_broadcast_messages ON broadcast_messages(broadcast_id);
 CREATE INDEX IF NOT EXISTS idx_points_user ON points_log(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_buddy_requests ON buddy_requests(to_id, status);
 CREATE INDEX IF NOT EXISTS idx_group_requests ON group_requests(group_id, status);
@@ -193,6 +196,9 @@ async def migrate() -> None:
         await db.run(f"PRAGMA main.user_version = {VERSION}")
     if store.get("format") != "html":
         _upgrade_texts()
+    if store.get("assistant") != "gone":  # المساعد الذكي انشال من البوت: عداداته ما تبقى تنحسب بالأوسمة
+        await db.run("DELETE FROM counters WHERE key IN ('ai', 'ai_total', 'seen:ai')")
+        store.set(assistant="gone", ai_daily_limit=None)
 
 
 async def _upgrade_exams() -> None:

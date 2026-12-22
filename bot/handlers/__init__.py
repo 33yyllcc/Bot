@@ -4,11 +4,11 @@ from aiogram import Router
 
 from bot.handlers import (
     account,
-    assistant,
     board,
     buddy,
     capsule,
     daily,
+    doors,
     errors,
     exams,
     extras,
@@ -28,7 +28,7 @@ def build_router() -> Router:
     root = Router()
     root.include_routers(
         errors.router, start.router, build_admin(), menu.router, subjects.router, exams.router, daily.router, timer.router,
-        tasks.router, assistant.router, buddy.router, groups.router, account.router, capsule.router,
-        preferences.router, board.router, extras.router, fallback.router,
+        tasks.router, buddy.router, groups.router, account.router, capsule.router,
+        preferences.router, board.router, extras.router, doors.router, fallback.router,
     )
     return root

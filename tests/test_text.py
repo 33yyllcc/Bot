@@ -45,10 +45,6 @@ def test_markdown_always_becomes_valid_html(text):
     assert html_problem(md_to_html(text)) is None
 
 
-def test_math_is_readable():
-    assert "mv²" in md_to_html(r"$E = \frac{1}{2}mv^2$")
-
-
 def test_chunks_lose_nothing_and_never_cut_a_symbol():
     text = esc("س<" * 5000) + "\n" + "سطر\n" * 900
     parts = chunks(text)

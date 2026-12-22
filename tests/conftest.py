@@ -9,8 +9,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", BACKUP_PASSWORD="", BAIT_SECRETS="/nonexistent",
-                  GROQ_API_KEY="", OPENROUTER_API_KEY="", MISTRAL_API_KEY="")
+os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", BACKUP_PASSWORD="", BAIT_SECRETS="/nonexistent")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
@@ -19,7 +18,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import ai, alerts, app, broadcaster, clock, membership
+from bot import alerts, app, broadcaster, clock, membership
 from bot.config import config
 from bot.database import db
 from bot.handlers import board
@@ -57,6 +56,9 @@ class FakeTelegram(BaseSession):
         self.blocked: set[int] = set()
         self.files: dict[str, bytes] = {"pic": b"JPEG"}
         self.broken_channels: set[str] = set()
+        self.effects: dict[int, str] = {}  # الرسالة ← الحركة اللي وصلت وياها
+        self.bad_effects: set[str] = set()
+        self.silent: set[int] = set()
 
     async def close(self) -> None:
         pass
@@ -94,16 +96,35 @@ class FakeTelegram(BaseSession):
 
         if name == "GetMe":
             return BOT_USER
+        effect = getattr(method, "message_effect_id", None)
+        if effect and (effect in self.bad_effects or not effect.isdigit()):
+            refuse("EFFECT_ID_INVALID")
         if name == "GetChat":
             if str(method.chat_id) not in self.members:
                 refuse("chat not found")
-            return t.ChatFullInfo(id=-100, type="channel", title="القناة", username=str(method.chat_id).lstrip("@"),
+            public = str(method.chat_id).startswith("@")
+            return t.ChatFullInfo(id=-100 if public else int(method.chat_id), type="channel", title="القناة",
+                                  username=str(method.chat_id).lstrip("@") if public else None,
                                   accent_color_id=0, max_reaction_count=0,
                                   accepted_gift_types=t.AcceptedGiftTypes(
                                       unlimited_gifts=False, limited_gifts=False, unique_gifts=False,
                                       premium_subscription=False, gifts_from_channels=False))
         if name == "GetChatMember":
             return self._member(method, refuse)
+        if name == "GetChatMemberCount":
+            if str(method.chat_id) in self.broken_channels:
+                refuse("member list is inaccessible")
+            return 1000 + len(self.members.get(str(method.chat_id), ()))
+        if name == "CreateChatInviteLink":
+            return t.ChatInviteLink(invite_link="https://t.me/+PrivateLink", creator=BOT_USER, creates_join_request=False,
+                                    is_primary=False, is_revoked=False)
+        if name == "DeleteMessages":
+            for message_id in method.message_ids:
+                self.chats.get(int(method.chat_id), {}).pop(message_id, None)
+            return True
+        if name in ("CopyMessages", "ForwardMessages"):
+            return [t.MessageId(message_id=self._store(bot, method, "SendPhoto", "", None, refuse).message_id)
+                    for _ in method.message_ids]
         if name == "GetFile":
             return t.File(file_id=method.file_id, file_unique_id="u", file_path=method.file_id)
         if name == "AnswerCallbackQuery":
@@ -111,7 +132,8 @@ class FakeTelegram(BaseSession):
                 self.alerts.setdefault(int(method.callback_query_id.split(":")[0]), []).append(method.text)
             return True
         if name == "DeleteMessage":
-            self.chats.get(int(method.chat_id), {}).pop(method.message_id, None)
+            if self.chats.get(int(method.chat_id), {}).pop(method.message_id, None) is None:
+                refuse("message to delete not found")
             return True
         if name == "SendMediaGroup":
             return [self._store(bot, method, "SendPhoto", item.caption, None, refuse) for item in method.media]
@@ -124,7 +146,9 @@ class FakeTelegram(BaseSession):
         if channel in self.broken_channels or (channel not in self.members and channel != "-100"):
             refuse("member list is inaccessible")
         user = t.User(id=method.user_id, is_bot=method.user_id == BOT_USER.id, first_name="x")
-        if method.user_id in (BOT_USER.id, 1) and "admin" not in self.broken_channels:
+        if method.user_id == BOT_USER.id and "admin" in self.broken_channels:
+            return t.ChatMemberLeft(user=user)
+        if method.user_id in (BOT_USER.id, 1):
             return t.ChatMemberOwner(user=user, is_anonymous=False)
         inside = method.user_id in self.members.get(channel, set())
         return t.ChatMemberMember(user=user) if inside else t.ChatMemberLeft(user=user)
@@ -138,11 +162,13 @@ class FakeTelegram(BaseSession):
             old = chat.get(method.message_id)
             if old is None:
                 refuse("message to edit not found")
-            if (old.text is None) == (name == "EditMessageText"):
+            if name == "EditMessageReplyMarkup":
+                text = old.text if old.text is not None else old.caption
+            elif (old.text is None) == (name == "EditMessageText"):
                 refuse("there is no text in the message to edit")
-            if (old.text or old.caption) == text and old.reply_markup == markup:
+            if (old.text if old.text is not None else old.caption) == text and old.reply_markup == markup:
                 refuse("message is not modified")
-            message_id, name = method.message_id, "SendMessage" if name == "EditMessageText" else "SendPhoto"
+            message_id, name = method.message_id, "SendMessage" if old.text is not None else "SendPhoto"
         else:
             message_id = next(self.ids)
         media = None if name == "SendMessage" else name
@@ -150,6 +176,10 @@ class FakeTelegram(BaseSession):
                             from_user=BOT_USER, text=None if media else text, caption=(text or "") if media else None,
                             reply_markup=markup).as_(bot)
         chat[message_id] = message
+        if getattr(method, "message_effect_id", None):
+            self.effects[message_id] = method.message_effect_id
+        if getattr(method, "disable_notification", None):
+            self.silent.add(message_id)
         return message if name != "CopyMessage" else t.MessageId(message_id=message_id)
 
 
@@ -242,6 +272,31 @@ class World:
     def phone(self, user_id: int, first: str = "Ali", username: str | None = None) -> Phone:
         return Phone(self, user_id, first, username)
 
+    async def moved(self, channel: str, user_id: int, joined: bool = True, chat_id: int = -100) -> None:
+        """تليگرام يخبر البوت إن واحد دخل القناة أو طلع منها."""
+        (self.tg.members.setdefault(channel, set()).add if joined else self.tg.members[channel].discard)(user_id)
+        person = t.User(id=user_id, is_bot=False, first_name="x")
+        states = [t.ChatMemberLeft(user=person), t.ChatMemberMember(user=person)]
+        await self.feed(chat_member=t.ChatMemberUpdated(
+            chat=t.Chat(id=chat_id, type="channel", title="القناة", username=channel.lstrip("@") or None),
+            from_user=person, date=datetime.now(UTC), old_chat_member=states[not joined], new_chat_member=states[joined]))
+
+    async def bot_status(self, chat: t.Chat, by: int, now: str, was: str = "left") -> None:
+        """تليگرام يخبر البوت إن صلاحيته تغيرت بمكان، أو واحد حظره."""
+        def state(name: str):
+            if name == "administrator":
+                return t.ChatMemberAdministrator(
+                    user=BOT_USER, can_be_edited=False, is_anonymous=False, can_manage_chat=True, can_delete_messages=True,
+                    can_manage_video_chats=False, can_restrict_members=False, can_promote_members=False,
+                    can_change_info=False, can_invite_users=True, can_post_stories=False, can_edit_stories=False,
+                    can_delete_stories=False, can_send_welcome_messages=False)
+            return {"kicked": t.ChatMemberBanned(user=BOT_USER, until_date=datetime.now(UTC)),
+                    "member": t.ChatMemberMember(user=BOT_USER)}.get(name, t.ChatMemberLeft(user=BOT_USER))
+
+        await self.feed(my_chat_member=t.ChatMemberUpdated(
+            chat=chat, from_user=t.User(id=by, is_bot=False, first_name="x"), date=datetime.now(UTC),
+            old_chat_member=state(was), new_chat_member=state(now)))
+
     async def settle(self) -> None:
         """ينتظر شغل الخلفية (إذاعة، إشعارات) يخلص."""
         while broadcaster._tasks:
@@ -264,7 +319,6 @@ def data_dir(tmp_path):
     membership.reset()
     board.forget_kept()
     alerts._last.clear()
-    ai._rest.clear()
     return tmp_path
 
 

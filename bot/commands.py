@@ -14,7 +14,6 @@ STUDENT = [
     BotCommand(command="study", description="المواد: محاضرات وامتحانات"),
     BotCommand(command="timer", description="سشن دراسي"),
     BotCommand(command="tasks", description="مهامي"),
-    BotCommand(command="ai", description="المساعد الذكي"),
     BotCommand(command="cancel", description="إلغاء اللي دا تسويه"),
 ]
 STAFF = [BotCommand(command="add", description="➕ إضافة محاضرات وأسئلة"), *STUDENT]

@@ -1,4 +1,6 @@
-"""إعدادات المالك: الكليشات، القنوات، «عن البوت»، المواعيد، وحد المساعد الذكي."""
+"""إعدادات المالك: الكليشات، القنوات، «عن البوت»، والمواعيد."""
+
+import contextlib
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus
@@ -7,7 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import ai, clock, membership, screens
+from bot import clock, membership, screens
 from bot.database import db
 from bot.store import store
 from bot.texts import ABOUT, HOME, JOIN, WELCOME
@@ -23,7 +25,6 @@ from bot.ui import (
     date_in,
     esc,
     kb,
-    number_in,
     show,
     toast,
     web_link,
@@ -50,7 +51,6 @@ class Setup(StatesGroup):
     channel_url = State()
     channel_title = State()
     date = State()
-    ai_limit = State()
     link_title = State()
     link_url = State()
     page_title = State()
@@ -65,7 +65,7 @@ async def menu(call: CallbackQuery) -> None:
         [btn(f"📢 القنوات ({channels})", "set_channels", BLUE), btn("🔒 كليشة الاشتراك", "text_sub", BLUE)],
         btn("ℹ️ قسم «عن البوت»", "set_about_us", BLUE),
         [btn("📅 يوم الوزاري", "date_exam", BLUE), btn("🎓 يوم النتائج", "date_results", BLUE)],
-        btn(f"🤖 حد المساعد: {ai.daily_limit()} سؤال باليوم", "set_ai_limit", BLUE), back("owner_panel")))
+        back("owner_panel")))
 
 
 # ---------------------------------------------------------------- الكليشات
@@ -80,7 +80,11 @@ async def text_screen(call: CallbackQuery, state: FSMContext) -> None:
     now = store.get(f"{key}_text", default)
     if "<blockquote" not in now:  # تليگرام ما يقبل اقتباس داخل اقتباس
         now = f"<blockquote expandable>{now}</blockquote>"
-    hint = "\nاكتب <code>{name}</code> وين ما تريد يطلع اسم الطالب." if named else ""
+    hint = ""
+    if named:
+        hint = ("\n\n<b>كلمات تتبدل وحدها:</b>\n<code>{name}</code> اسم الطالب\n<code>{hello}</code> تحية حسب الوقت "
+                "(صباح الخير، مساء الخير)")
+        hint += "\n<code>{quote}</code> حكمة اليوم من قائمة التحفيز" if key == "main" else ""
     await show(call, f"✏️ <b>{name}</b>\n\n<b>الحالي:</b>\n{now}\n\n"
                      f"دز نص جديد{media}. التنسيق (عريض، رابط…) يبقى مثل ما تكتبه.{hint}",
                kb(btn("↩️ رجّع الافتراضي", f"text_reset_{key}", RED) if store.get(f"{key}_text") else None,
@@ -132,7 +136,7 @@ async def reset_text(call: CallbackQuery) -> None:
     await menu(call)
 
 
-# ---------------------------------------------------------------- المواعيد وحد المساعد
+# ---------------------------------------------------------------- المواعيد
 
 @router.callback_query(F.data.regexp(r"^date_(exam|results)$"))
 async def ask_date(call: CallbackQuery, state: FSMContext) -> None:
@@ -162,32 +166,30 @@ async def clear_date(call: CallbackQuery) -> None:
     await menu(call)
 
 
-@router.callback_query(F.data == "set_ai_limit")
-async def ask_limit(call: CallbackQuery, state: FSMContext) -> None:
-    await ask(call, state, Setup.ai_limit, "🤖 كم سؤال مسموح لكل طالب باليوم؟ (من 1 إلى 200)", "settings_main")
-
-
-@router.message(Setup.ai_limit, F.text)
-async def got_limit(message: Message, state: FSMContext) -> None:
-    limit = number_in(message.text, 1, 200)
-    if limit is None:
-        await message.answer("⚠️ اكتب رقم من 1 إلى 200.")
-        return
-    store.set(ai_daily_limit=limit)
-    await state.clear()
-    await message.answer(f"✅ صار الحد {limit} سؤال.", reply_markup=kb(back("settings_main", "⚙️ الإعدادات")))
-
-
 # ---------------------------------------------------------------- قنوات الاشتراك
 
 @router.callback_query(F.data == "set_channels")
-async def channels(call: CallbackQuery) -> None:
-    rows = await membership.channels()
-    text = "📢 <b>قنوات الاشتراك الإجباري</b>\n\n"
-    text += "اضغط على القناة حتى تعدلها أو تحذفها." if rows else "ماكو قنوات. الطلاب يدخلون مباشرة."
-    await show(call, text, kb(
-        *[btn(f"📢 {row['title'] or row['channel_id']}", f"ch_open_{index}") for index, row in enumerate(rows)],
-        btn("➕ أضف قناة", "add_channel", GREEN), back("settings_main")))
+async def channels(call: CallbackQuery, bot: Bot) -> None:
+    """القنوات ويه حالتها هسه: البوت أدمن بيها؟ كم مشترك؟ وكم واحد اشترك عن طريق البوت."""
+    states = await membership.health(bot)
+    lines = ["📢 <b>قنوات الاشتراك الإجباري</b>", ""]
+    for state in states:
+        row = state["row"]
+        facts = [f"{state['members']:,} مشترك"] if state["members"] else []
+        if row["joined"]:
+            facts.append(f"اشتركوا من البوت: {row['joined']:,}")
+        lines.append(f"{'✅' if state['ok'] else '⚠️'} <b>{esc(row['title'] or row['channel_id'])}</b>"
+                     + (f"\n     {' · '.join(facts)}" if facts else ""))
+        if not state["ok"]:
+            lines.append("     <i>البوت مو أدمن بيها، فالطلاب يدخلون بدونها. رجّعه أدمن.</i>")
+    if not states:
+        lines.append("ماكو قنوات. الطلاب يدخلون مباشرة.")
+    lines += ["", "<i>أسهل طريقة تضيف قناة: خلي البوت أدمن بيها، ويوصلك زر الإضافة هنا.</i>"]
+    await show(call, "\n".join(lines), kb(
+        *[btn(f"{'📢' if state['ok'] else '⚠️'} {state['row']['title'] or state['row']['channel_id']}", f"ch_open_{index}")
+          for index, state in enumerate(states)],
+        [btn("➕ أضف قناة", "add_channel", GREEN), btn("🔄 افحص من جديد", "set_channels", BLUE) if states else None],
+        back("settings_main")))
 
 
 async def _channel(call: CallbackQuery):
@@ -196,10 +198,10 @@ async def _channel(call: CallbackQuery):
 
 
 @router.callback_query(F.data.regexp(r"^ch_open_\d+$"))
-async def channel_screen(call: CallbackQuery) -> None:
+async def channel_screen(call: CallbackQuery, bot: Bot) -> None:
     row = await _channel(call)
     if not row:
-        await channels(call)
+        await channels(call, bot)
         return
     index = call.data.rsplit("_", 1)[1]
     await show(call, f"📢 <b>{esc(row['title'] or row['channel_id'])}</b>\n<code>{esc(row['channel_id'])}</code>\n"
@@ -208,13 +210,13 @@ async def channel_screen(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.regexp(r"^ch_del_\d+$"))
-async def delete_channel(call: CallbackQuery) -> None:
+async def delete_channel(call: CallbackQuery, bot: Bot) -> None:
     row = await _channel(call)
     if row:
         await db.run("DELETE FROM channels WHERE channel_id = ?", row["channel_id"])
         membership.reset()
         await toast(call, "🗑 انحذفت القناة")
-    await channels(call)
+    await channels(call, bot)
 
 
 @router.callback_query(F.data.regexp(r"^ch_title_\d+$"))
@@ -240,6 +242,22 @@ async def ask_channel(call: CallbackQuery, state: FSMContext) -> None:
               "2️⃣ دز معرفها (مثل <code>@mychannel</code>)، أو وجّه أي منشور منها لهنا.", "set_channels")
 
 
+async def reach(bot: Bot, target) -> tuple[object, str | None] | str:
+    """(القناة، رابطها) إذا البوت أدمن بيها، وإلا جملة تگول شنو الناقص."""
+    try:
+        chat = await bot.get_chat(target)
+        me = await bot.get_chat_member(chat.id, bot.id)
+    except TelegramAPIError:
+        return "⚠️ ما گدرت أوصل للقناة. تأكد من المعرف، وإن البوت أدمن بيها، وجرب مرة ثانية."
+    if me.status not in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR):
+        return "⚠️ البوت مو أدمن بالقناة. ضيفه أدمن وارجع دزها."
+    link = f"https://t.me/{chat.username}" if chat.username else chat.invite_link
+    if not link:
+        with contextlib.suppress(TelegramAPIError):
+            link = (await bot.create_chat_invite_link(chat.id)).invite_link
+    return chat, link
+
+
 @router.message(Setup.channel)
 async def got_channel(message: Message, state: FSMContext, bot: Bot) -> None:
     origin = getattr(message.forward_origin, "chat", None)
@@ -251,24 +269,40 @@ async def got_channel(message: Message, state: FSMContext, bot: Bot) -> None:
     if target is None:
         await message.answer("⚠️ دز معرف القناة مثل <code>@mychannel</code>، أو وجّه منشور منها.")
         return
-    try:
-        chat = await bot.get_chat(target)
-        me = await bot.get_chat_member(chat.id, bot.id)
-    except TelegramAPIError:
-        await message.answer("⚠️ ما گدرت أوصل للقناة. تأكد من المعرف، وإن البوت أدمن بيها، وجرب مرة ثانية.")
+    found = await reach(bot, target)
+    if isinstance(found, str):
+        await message.answer(found)
         return
-    if me.status not in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR):
-        await message.answer("⚠️ البوت مو أدمن بالقناة. ضيفه أدمن وارجع دزها.")
-        return
-    link = f"https://t.me/{chat.username}" if chat.username else chat.invite_link
+    chat, link = found
     if not link:
-        try:
-            link = (await bot.create_chat_invite_link(chat.id)).invite_link
-        except TelegramAPIError:
-            await state.set_data({"channel": str(chat.id), "title": chat.title})
-            await ask(message, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
-            return
+        await state.set_data({"channel": str(chat.id), "title": chat.title})
+        await ask(message, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
+        return
     await _save_channel(message, state, str(chat.id), link, chat.title)
+
+
+@router.callback_query(F.data.regexp(r"^ch_add_(-?\d+|no)$"))
+async def add_offered(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    """الزر اللي يوصل للمالك أول ما يخلي البوت أدمن بقناة."""
+    target = call.data[7:]
+    if target == "no":
+        await show(call, "تمام، ما ضفتها. تگدر تضيفها بعدين من ⚙️ الإعدادات ← 📢 القنوات.")
+        return
+    found = await reach(bot, int(target))
+    if isinstance(found, str):
+        await toast(call, found, alert=True)
+        return
+    chat, link = found
+    if not link:
+        await state.set_data({"channel": str(chat.id), "title": chat.title})
+        await ask(call, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
+        return
+    await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
+                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title""",
+                 str(chat.id), link, clip(chat.title or "القناة", 50))
+    membership.reset()
+    await show(call, f"✅ انضافت <b>{esc(chat.title or 'القناة')}</b>. من هسه لازم الطلاب يشتركون بيها.",
+               kb(back("set_channels", "📢 القنوات")))
 
 
 @router.message(Setup.channel_url, F.text)
@@ -281,7 +315,8 @@ async def got_channel_url(message: Message, state: FSMContext) -> None:
 
 
 async def _save_channel(message: Message, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
-    await db.run("INSERT OR REPLACE INTO channels (channel_id, url, title) VALUES (?, ?, ?)",
+    await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
+                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title""",
                  channel_id, url, clip(title or "القناة", 50))
     membership.reset()
     await state.clear()

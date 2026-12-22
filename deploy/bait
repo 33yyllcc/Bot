@@ -87,7 +87,7 @@ case "${1:-}" in
   bait logs update     آخر تحديث شنو صار بي
   bait restart         إعادة تشغيل
   bait stop            إيقاف
-  bait settings        تغيير التوكن، المالك، مفاتيح المساعد، كلمة سر النسخ
+  bait settings        تغيير التوكن، المالك، كلمة سر النسخ
   bait update          آخر نسخة من GitHub (أو الزر بالبوت: 👑 لوحة المالك)
   bait restore FILE    استرجاع نسخة احتياطية
 HELP

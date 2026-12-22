@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import people, points
 from bot.database import db
 from bot.handlers.start import BAD_DATE, BAD_NAME, birth_date
-from bot.ui import BLUE, HOME, RED, ask, back, btn, clip, kb, person_name, show, toast
+from bot.ui import BLUE, FIRE, HOME, RED, ask, back, btn, clip, kb, person_name, react, show, toast
 
 router = Router()
 
@@ -88,6 +88,7 @@ async def ask_dream(call: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(Edit.dream, F.text)
 async def got_dream(message: Message, state: FSMContext, bot: Bot, user) -> None:
+    await react(message, FIRE)
     await save(message, state, user["user_id"], "dream_college", clip(message.text, 60))
     await points.celebrate(bot, user["user_id"])
 

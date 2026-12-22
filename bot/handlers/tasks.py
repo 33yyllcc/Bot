@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import GREEN, HOME, ask, bar, btn, clip, count, kb, show, toast
+from bot.ui import GREEN, HOME, WRITE, ask, bar, btn, clip, count, kb, react, show, toast
 
 router = Router()
 
@@ -19,20 +19,21 @@ class Task(StatesGroup):
     text = State()
 
 
-async def screen(event, user_id: int) -> None:
+async def screen(event, user_id: int, effect: str | None = None) -> None:
     await points.visit(user_id, "tasks")
     rows = await db.all(
         """SELECT * FROM student_tasks WHERE user_id = ? ORDER BY is_completed, id DESC LIMIT 40""", user_id)
     done = sum(row["is_completed"] for row in rows)
     if rows:
-        text = f"✅ <b>مهامي</b>\n\n{bar(done, len(rows))}  {done} من {len(rows)}\n\nاضغط على المهمة أول ما تكملها 👇"
+        text = f"✅ <b>مهامي</b>\n\n{bar(done, len(rows))}  {done} من {len(rows)}\n\n"
+        text += "🎉 <b>كملتها كلها! عاشت إيدك.</b>" if done == len(rows) else "اضغط على المهمة أول ما تكملها 👇"
     else:
         text = "✅ <b>مهامي</b>\n\nماكو مهام بعد. اكتب أول شغلة تريد تكملها اليوم."
     await show(event, text, kb(
         *[btn(f"{'✅' if row['is_completed'] else '⬜️'} {clip(row['task_text'], 45)}", f"todo_done_{row['id']}")
           for row in rows],
         btn("➕ مهمة جديدة", "add_todo_task", GREEN),
-        btn("🧹 شيل المكتملة", "todo_clear_done") if done else None, HOME))
+        btn("🧹 شيل المكتملة", "todo_clear_done") if done else None, HOME), effect=effect)
 
 
 @router.callback_query(F.data == "todo_menu")
@@ -65,6 +66,7 @@ async def save(message: Message, state: FSMContext, user) -> None:
         for line in lines[:OPEN_LIMIT - waiting]:
             await db.run("INSERT INTO student_tasks (user_id, task_text) VALUES (?, ?)", user["user_id"], line)
     await state.clear()
+    await react(message, WRITE)
     await screen(message, user["user_id"])
 
 
@@ -78,7 +80,8 @@ async def toggle(call: CallbackQuery, bot: Bot, user) -> None:
     finished = not task["is_completed"]
     await db.run("UPDATE student_tasks SET is_completed = ?, completed_at = ? WHERE id = ? AND user_id = ?",
                  int(finished), clock.now().isoformat(timespec="seconds") if finished else None, task_id, user_id)
-    await screen(call, user_id)
+    left = await db.value("SELECT COUNT(*) FROM student_tasks WHERE user_id = ? AND is_completed = 0", user_id)
+    await screen(call, user_id, "party" if finished and not left else None)  # آخر مهمة: قصاصات
     if not finished or task["completed_at"]:
         return
     await toast(call, "✅ عفية!")

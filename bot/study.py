@@ -113,7 +113,7 @@ async def _finish_study(bot: Bot, timer, now: int) -> None:
         markup = kb(btn("⏭ اطفر الريست وكمّل", "timer_restart", GREEN), btn("⏹ كافي لليوم", "timer_cancel"))
     else:
         markup = kb(btn("🔄 سشن ثانية", "timer_restart", GREEN), HOME)
-    await notify(bot, user_id, text, markup)
+    await notify(bot, user_id, text, markup, effect="fire")
     user = await db.one("SELECT * FROM users WHERE user_id = ?", user_id)
     await points.celebrate(bot, user_id, *_moment_badges(timer["started_at"], user))
 

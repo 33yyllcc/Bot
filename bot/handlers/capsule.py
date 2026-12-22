@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import clock, points
 from bot.database import db
 from bot.store import store
-from bot.ui import BLUE, GREEN, ask, back, btn, count, date_in, kb, show, toast
+from bot.ui import BLUE, GREEN, HEART, ask, back, btn, count, date_in, kb, react, show, toast
 
 router = Router()
 
@@ -46,6 +46,7 @@ async def got_text(message: Message, state: FSMContext) -> None:
     if len(message.text) > LENGTH:
         await message.answer(f"⚠️ طويلة هواية. خليها أقل من {LENGTH} حرف.")
         return
+    await react(message, HEART)
     await state.update_data(text=message.text)
     await state.set_state(Capsule.day)
     results = store.get("results_date")
@@ -75,5 +76,5 @@ async def save(event, state: FSMContext, bot: Bot, user_id: int, day: date | Non
     await db.run("INSERT INTO time_capsules (user_id, message_text, open_date) VALUES (?, ?, ?)",
                  user_id, text, day.isoformat())
     await show(event, f"🔒 <b>انسدت الكبسولة بالشمع الأحمر!</b>\n\nتوصلك يوم <b>{day.isoformat()}</b>.",
-               kb(back("capsule_menu")))
+               kb(back("capsule_menu")), effect="heart")
     await points.celebrate(bot, user_id)

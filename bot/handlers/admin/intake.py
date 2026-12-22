@@ -1,18 +1,15 @@
-"""استلام اللي يدزه الكادر، مهما كان شكله: نص، صورة، اختبار تليگرام، Word، PDF، فيديو…"""
+"""استلام اللي يدزه الكادر، مهما كان شكله: نص، صورة، اختبار تليگرام، Word، فيديو…"""
 
 import asyncio
 import contextlib
 import re
-from typing import NamedTuple
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
 
-from bot import ai
-from bot.alerts import tell_founder
 from bot.broadcaster import in_background
-from bot.reader import MAX_OPTIONS, BadFile, problem, read_poll, read_text, text_of_file
+from bot.reader import BadFile, read_poll, read_text, text_of_file
 from bot.ui import BLUE, CAPTION_LIMIT, GREEN, btn, clip, esc, kb
 
 FILE_KINDS = ("animation", "video", "audio", "voice", "document", "video_note", "sticker")  # الـ GIF قبل الملف
@@ -53,66 +50,38 @@ def is_picture(item: dict) -> bool:
         item["kind"] == "document" and (item["name"] or "").lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
 
 
-def needs_ai(item: dict) -> bool:
-    return (is_picture(item) and not item["text"].strip()) or (item["name"] or "").lower().endswith(".pdf")
-
-
-def _messy(drafts: list[dict]) -> bool:
-    """أغلب الأسئلة بلا خيارات أو بيها أكثر من اللازم: النص مو مرتب."""
-    lost = sum(len(item["options"]) < 2 or problem(item) is not None for item in drafts)
-    return (len(drafts) >= 2 and lost > len(drafts) / 2) or any(len(item["options"]) > MAX_OPTIONS + 3 for item in drafts)
-
-
-class Read(NamedTuple):
-    drafts: list[dict]
-    by_ai: bool = False
-    note: str = ""
-
-
-async def _from_text(text: str) -> Read:
-    drafts = read_text(text)
-    if _messy(drafts) and ai.available():
-        return Read(await ai.read_questions(text), by_ai=True)
-    return Read(drafts)
-
-
-async def read(bot: Bot, item: dict) -> Read:
-    """الأسئلة اللي بالرسالة. يرمي BadFile أو AIError برسالة مفهومة."""
-    try:
-        return await _read(bot, item)
-    except ai.AIError as error:
-        if error.alert:
-            await tell_founder(bot, "ai", error.alert, every=6 * 3600)
-        raise
-
-
-async def _read(bot: Bot, item: dict) -> Read:
-    if item["kind"] == "poll":
-        return Read([item["poll"]])
-    if item["kind"] == "text":
-        return await _from_text(item["text"])
-    if is_picture(item) and item["text"].strip():
-        found = await _from_text(item["text"])
-        if found.drafts and item["kind"] == "photo":
-            found.drafts[0]["photo"] = item["file"]
-        return found
-    if item["kind"] not in ("photo", "document"):
-        raise BadFile("هذا مو سؤال. دز نص، صورة، اختبار تليگرام، أو ملف Word / PDF.")
-    if item["size"] > READ_ROOM:
-        raise BadFile("الملف كبير هواية. قسمه، أو صوّر الصفحات.")
-    if needs_ai(item) and not ai.available():
-        raise BadFile("قراءة الصور والـ PDF تحتاج المساعد الذكي، وهو مو مفعّل.\n"
-                      "اكتب السؤال وخياراته، وإذا بي رسمة اكتبهن تحت الصورة.")
-    name = (item["name"] or "").lower()
-    if not is_picture(item) and not name.endswith((".docx", ".txt", ".pdf")):
-        raise BadFile("أقرا ملفات Word (docx) و PDF و txt والصور بس.")
-    data = (await bot.download(item["file"])).read()
+def can_read(item: dict) -> bool:
+    """تنقرا كأسئلة؟ نص، اختبار، صورة تحتها كلام، أو ملف Word / txt."""
+    if item["kind"] in ("poll", "text"):
+        return True
     if is_picture(item):
-        return Read(await ai.read_questions(pictures=[data]), by_ai=True)
+        return bool(item["text"].strip())
+    return item["kind"] == "document" and (item["name"] or "").lower().endswith((".docx", ".txt"))
+
+
+async def read(bot: Bot, item: dict) -> list[dict]:
+    """الأسئلة اللي بالرسالة. يرمي BadFile برسالة مفهومة."""
+    if item["kind"] == "poll":
+        return [item["poll"]]
+    if item["kind"] == "text":
+        return read_text(item["text"])
+    if is_picture(item):
+        if not item["text"].strip():
+            raise BadFile("الصورة لحالها ما أگدر أقراها.\nاكتب السؤال وخياراته تحتها (تصير رسمة السؤال)، أو اكتبه نص.")
+        drafts = read_text(item["text"])
+        if drafts and item["kind"] == "photo":
+            drafts[0]["photo"] = item["file"]
+        return drafts
+    if item["kind"] != "document":
+        raise BadFile("هذا مو سؤال. دز نص، اختبار تليگرام، صورة تحتها السؤال، أو ملف Word.")
+    name = (item["name"] or "").lower()
     if name.endswith(".pdf"):
-        drafts, note = await ai.read_pdf(data)
-        return Read(drafts, by_ai=True, note=note)
-    return await _from_text(text_of_file(name, data))
+        raise BadFile("ملفات PDF ما أقراها. انسخ الأسئلة ودزها نص، أو دز ملف Word.")
+    if not name.endswith((".docx", ".txt")):
+        raise BadFile("أقرا ملفات Word (docx) و txt بس.")
+    if item["size"] > READ_ROOM:
+        raise BadFile("الملف كبير هواية. قسمه على ملفين.")
+    return read_text(text_of_file(name, (await bot.download(item["file"])).read()))
 
 
 def option_rows(item: dict, to: str) -> tuple[str, list]:

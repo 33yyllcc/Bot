@@ -1,7 +1,5 @@
 # Python 3.11 أو أحدث (مجرب على 3.13)
 aiogram==3.34.0
 aiosqlite==0.22.1
-pillow==13.0.0
 psutil==7.2.2
-pypdfium2==5.16.0
 pyzipper==0.4.0

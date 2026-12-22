@@ -41,7 +41,7 @@ async def chosen(call: CallbackQuery, user) -> None:
     await display(call, question, user)
 
 
-async def display(call: CallbackQuery, question, user) -> None:
+async def display(call: CallbackQuery, question, user, effect: str | None = None) -> None:
     options = options_for(question, user["user_id"])
     text = f"⭐ <b>تحدي اليوم</b>\n\n{esc(question['q_text'])}\n\n"
     given = await db.one("SELECT * FROM daily_answers_log WHERE user_id = ? AND q_id = ?",
@@ -59,7 +59,7 @@ async def display(call: CallbackQuery, question, user) -> None:
     if question["why"]:
         text += f"\n💡 {esc(question['why'])}\n"
     text += f"\n👥 جاوبه {count(stats['everyone'], 'student')}، والصح {round(100 * stats['good'] / stats['everyone'])}%"
-    await show(call, text, kb(HOME), stay=True)
+    await show(call, text, kb(HOME), stay=True, effect=effect, photo=question["photo"] if effect else None)
 
 
 @router.callback_query(F.data.regexp(r"^day_\d+_\d$"))
@@ -79,7 +79,7 @@ async def answer(call: CallbackQuery, bot: Bot, user) -> None:
         await toast(call, "جاوبت هالتحدي قبل")
     elif good:
         await toast(call, f"✅ صح! +{count(question['points'] or 5, 'point')}")
-    await display(call, question, user)
+    await display(call, question, user, "party" if saved.rows and good else None)
     if saved.rows:
         published = datetime.fromisoformat(str(question["created_at"])).replace(tzinfo=UTC)
         quick = good and (clock.now() - published).total_seconds() <= 60

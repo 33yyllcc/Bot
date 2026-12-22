@@ -120,7 +120,7 @@ for _ in $(seq 30); do
       echo "   ملف $SOURCE/.env بي التوكن وما بعد نحتاجه: احذفه."
     fi
     printf '\n   bait            الأوامر\n   bait logs       السجل\n   bait update     تحديث (أو من البوت: 👑 لوحة المالك)\n'
-    printf '   bait settings   تغيير التوكن أو المفاتيح\n\n'
+    printf '   bait settings   تغيير التوكن أو المالك\n\n'
     exit 0
   fi
 done

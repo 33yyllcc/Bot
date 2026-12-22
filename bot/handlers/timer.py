@@ -24,11 +24,12 @@ async def screen(event, user_id: int) -> None:
     if not timer:
         today = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = ? AND session_date = ?",
                                user_id, clock.day(), default=0)
-        text = "⏱ <b>سشن دراسي</b>\n\nاختار وقتك، وأنبهك يخلص وتبدي الريست."
+        text = "⏱ <b>سشن دراسي</b>\n\nاختار وقتك (دراسة + ريست)، وأنبهك أول ما يخلص."
         if today:
             text += f"\n\n📚 درست اليوم: <b>{duration(today)}</b>"
         await show(event, text, kb(
-            [btn(f"{work}/{rest}", f"timer_go_{work}_{rest}", GREEN) for work, rest in study.PRESETS],
+            [btn(f"{icon} {work}+{rest}", f"timer_go_{work}_{rest}", GREEN)
+             for icon, (work, rest) in zip("🍅📚🧘", study.PRESETS, strict=True)],
             btn("✏️ وقت على كيفي", "timer_start_custom", BLUE), HOME))
         return
     left = max(timer["ends_at"] - clock.epoch(), 0)

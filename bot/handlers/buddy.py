@@ -155,7 +155,7 @@ async def respond(call: CallbackQuery, bot: Bot, user) -> None:
 async def _paired(event, bot: Bot, user, other_id: int, old: list[int]) -> None:
     await show(event, "🎉 <b>صرتوا شركاء!</b> يلا نشوف منو يسبق.", kb(btn("🤝 شوف شريكك", "buddy_menu", BLUE), HOME))
     await notify(bot, other_id, f"🎉 <b>{esc(short_name(user['full_name']))}</b> صار شريكك الدراسي!",
-                 kb(btn("🤝 شوف شريكك", "buddy_menu", BLUE)))
+                 kb(btn("🤝 شوف شريكك", "buddy_menu", BLUE)), effect="party")
     await _tell_old(bot, old)
     await points.celebrate(bot, user["user_id"])
     await points.celebrate(bot, other_id)

@@ -55,57 +55,51 @@ def screen(monkeypatch, tmp_path):
     monkeypatch.setenv("BAIT_SECRETS", str(tmp_path / "locked" / "secrets"))
     monkeypatch.setattr(vault, "OLD_FILE", tmp_path / ".env")
     monkeypatch.setattr(wizard, "make_bot", FakeBot)
-    answers = SimpleNamespace(hidden=[], typed=[], ai=[], file=tmp_path / "locked" / "secrets", old=tmp_path / ".env")
+    answers = SimpleNamespace(hidden=[], typed=[], file=tmp_path / "locked" / "secrets", old=tmp_path / ".env")
     monkeypatch.setattr("getpass.getpass", lambda prompt="": print(prompt) or answers.hidden.pop(0))
     monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt) or answers.typed.pop(0))
 
-    async def check(code, key):
-        return answers.ai.pop(0)
-
-    monkeypatch.setattr(wizard, "check_ai", check)
     monkeypatch.setattr(FakeBot, "texts", [])
     monkeypatch.setattr(FakeBot, "busy", False)
     return answers
 
 
 def test_it_asks_checks_and_locks(screen, capsys):
-    screen.hidden = ["مو توكن", TOKEN[:-1] + "x", TOKEN, "gsk_wrong", "gsk_good", "sk-or-two", "", "سر النسخ", "backup-pass"]
+    screen.hidden = ["مو توكن", TOKEN[:-1] + "x", TOKEN, "سر النسخ", "backup-pass"]
     screen.typed = ["علي", "777000111"]
-    screen.ai = [401, 200, 0]
     wizard.setup()
     assert screen.file.read_text().splitlines() == [
-        f'BOT_TOKEN="{TOKEN}"', 'FOUNDER_ID="777000111"', 'GROQ_API_KEY="gsk_good"',
-        'OPENROUTER_API_KEY="sk-or-two"', 'BACKUP_PASSWORD="backup-pass"']
+        f'BOT_TOKEN="{TOKEN}"', 'FOUNDER_ID="777000111"', 'BACKUP_PASSWORD="backup-pass"']
     assert stat.S_IMODE(screen.file.stat().st_mode) == 0o600
     assert stat.S_IMODE(screen.file.parent.stat().st_mode) == 0o700
     shown = capsys.readouterr().out
     assert "@bait_bot" in shown and "مو شكل توكن" in shown and "ما قبل هالتوكن" in shown
-    assert TOKEN not in shown and "gsk_good" not in shown and "Groq يشتغل" in shown and "backup-pass" not in shown
+    assert TOKEN not in shown and "backup-pass" not in shown
 
 
 def test_owner_is_found_by_the_code(screen, monkeypatch, capsys):
     monkeypatch.setattr(wizard.secrets, "randbelow", lambda top: 23456)
-    screen.hidden, screen.typed = [TOKEN, "", ""], [""]
+    screen.hidden, screen.typed = [TOKEN, ""], [""]
     FakeBot.texts = [(5, "هلو"), (6, "123450"), (42, "123456")]
     wizard.setup()
     assert 'FOUNDER_ID="42"' in screen.file.read_text() and "عرفتك: علي (42)" in capsys.readouterr().out
-    assert "API_KEY" not in screen.file.read_text()
 
 
 def test_old_bot_still_running(screen, monkeypatch, capsys):
     monkeypatch.setattr(FakeBot, "busy", True)
-    screen.hidden, screen.typed = [TOKEN, "", ""], ["", "55555"]
+    screen.hidden, screen.typed = [TOKEN, ""], ["", "55555"]
     wizard.setup()
     assert "القديم بعده شغّال" in capsys.readouterr().out and 'FOUNDER_ID="55555"' in screen.file.read_text()
 
 
 def test_change_one_thing_keep_the_rest(screen):
-    vault.write({"BOT_TOKEN": TOKEN, "FOUNDER_ID": "9999999", "MISTRAL_API_KEY": "old-key", "BACKUP_PASSWORD": "old-pass"})
+    screen.file.parent.mkdir()
+    screen.file.write_text(f'BOT_TOKEN="{TOKEN}"\nFOUNDER_ID="9999999"\nGROQ_API_KEY="old-key"\nBACKUP_PASSWORD="old-pass"\n')
     vault.read()
-    screen.hidden, screen.typed, screen.ai = ["", "-", "gsk_new", "", ""], ["ok"], [200]
+    screen.hidden, screen.typed = ["", ""], ["ok"]
     wizard.setup()
     text = screen.file.read_text()
-    assert TOKEN in text and "9999999" in text and "old-key" not in text and "gsk_new" in text and "old-pass" in text
+    assert TOKEN in text and "9999999" in text and "old-key" not in text and "old-pass" in text
 
 
 def test_settings_from_the_old_file_are_used(screen):

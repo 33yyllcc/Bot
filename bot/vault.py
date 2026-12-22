@@ -6,8 +6,7 @@
 import os
 from pathlib import Path
 
-AI = {"groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY", "mistral": "MISTRAL_API_KEY"}
-NAMES = ("BOT_TOKEN", "FOUNDER_ID", *AI.values(), "BACKUP_PASSWORD")
+NAMES = ("BOT_TOKEN", "FOUNDER_ID", "BACKUP_PASSWORD")
 OLD_FILE = Path(__file__).resolve().parent.parent / ".env"  # النسخة اللي قبلها
 
 

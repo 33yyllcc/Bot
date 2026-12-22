@@ -6,6 +6,7 @@ from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InputMediaPhoto, Message
+from aiogram.utils.chat_action import ChatActionSender
 
 from bot import library, points
 from bot.database import db
@@ -79,7 +80,8 @@ async def open_lecture(call: CallbackQuery, bot: Bot, user) -> None:
         return
     await toast(call, "📚 توصلك هسه")
     code, user_id = library.home_of(row), user["user_id"]
-    await send_files(bot, user_id, await library.lecture_files(row["id"]))
+    async with ChatActionSender.upload_document(bot=bot, chat_id=user_id):
+        await send_files(bot, user_id, await library.lecture_files(row["id"]))
     await points.bump(user_id, f"lecture:{row['id']}", "")
     exams = [btn("✍️ اختبر نفسك", f"pl_{code}", GREEN)] if any(quiz["n"] for quiz in await library.quizzes(code)) else []
     await bot.send_message(user_id, f"👆 <b>{esc(row['title'])}</b>", reply_markup=kb(

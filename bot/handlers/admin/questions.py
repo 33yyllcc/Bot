@@ -4,12 +4,10 @@ from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
-from aiogram.utils.chat_action import ChatActionSender
 
-from bot import ai, library
-from bot.ai import AIError
+from bot import library
 from bot.database import db
-from bot.handlers.admin.intake import board, needs_ai, option_rows, pack, read
+from bot.handlers.admin.intake import board, option_rows, pack, read
 from bot.reader import FALSE, TRUE, WHY_ROOM, BadFile, as_text, problem, read_options, read_text
 from bot.ui import BLUE, CAPTION_LIMIT, GREEN, RED, ask, back, btn, clip, count, esc, kb, show, toast
 
@@ -19,15 +17,11 @@ PAGE = 10
 EXAMPLE = "ما وحدة قياس القوة؟\nنيوتن\nجول\nواط\nأمبير"
 
 
-def how() -> str:
-    """طرق الإضافة. الصور والـ PDF ما نذكرها إذا الذكاء مطفي."""
-    smart = ai.available()
-    return ("دز السؤال، واحد أو هواية سوا:\n\n"
-            "✍️ <b>اكتبه</b> وخياراته جواه، كل واحد بسطر\n"
-            + ("📸 <b>صوّر</b> الورقة وأنا أكتبها عنك\n" if smart else "")
-            + "📊 <b>اختبار تليگرام</b>: 📎 ← تصويت ← وضع الاختبار\n"
-            f"📄 <b>ملف</b> Word{' أو PDF' if smart else ''}\n\n"
-            "الجواب الصح أسألك عنه بزر.\n<i>السؤال بي رسمة؟ دزها واكتب السؤال تحتها.</i>")
+HOW = ("دز السؤال، واحد أو هواية سوا:\n\n"
+       "✍️ <b>اكتبه</b> وخياراته جواه، كل واحد بسطر\n"
+       "📊 <b>اختبار تليگرام</b>: 📎 ← تصويت ← وضع الاختبار\n"
+       "📄 <b>ملف</b> Word بي الأسئلة\n\n"
+       "الجواب الصح أسألك عنه بزر.\n<i>السؤال بي رسمة؟ دزها واكتب السؤال تحتها.</i>")
 
 
 class AddQuestions(StatesGroup):
@@ -81,7 +75,7 @@ async def collect(event, state: FSMContext, bot: Bot, user_id: int, code: str, q
             await take(bot, user_id, state, item)
         await present(bot, user_id, state)
         return
-    await show(event, f"❓ <b>أسئلة جديدة</b>\n📍 {esc(await where(state))}\n\n{how()}\n\n"
+    await show(event, f"❓ <b>أسئلة جديدة</b>\n📍 {esc(await where(state))}\n\n{HOW}\n\n"
                       f"<b>مثال:</b>\n<pre>{EXAMPLE}</pre>", kb([
         btn("📍 غيّر المكان", "go_q"), back("admin_panel", "✖️ إلغاء")]))
 
@@ -118,23 +112,18 @@ async def take(bot: Bot, user_id: int, state: FSMContext, item: dict) -> None:
             await store_first(state)
         return
     try:
-        if needs_ai(item):
-            await board.put(bot, user_id, "⏳ دا أقراها… ثواني.")
-        async with ChatActionSender.typing(bot=bot, chat_id=user_id):
-            drafts, by_ai, note = await read(bot, item)
-    except (BadFile, AIError) as error:
+        drafts = await read(bot, item)
+    except BadFile as error:
         await bot.send_message(user_id, f"⚠️ {error}")
         return
-    if note:
-        await bot.send_message(user_id, f"📄 {note}")
     notes = []
     for one in drafts:
         if trouble := problem(one):
             notes.append(f"• {esc(clip(one['q'] or '؟', 40))}: {trouble}")
-        elif one["right"] is not None and not by_ai:
+        elif one["right"] is not None:
             await keep(state, one)
         else:
-            queue.append(one | {"ai": by_ai})
+            queue.append(one)
     await state.update_data(queue=queue)
     if notes:
         await bot.send_message(user_id, "⚠️ <b>هاي ما انحفظت:</b>\n" + "\n".join(notes[:15]))
@@ -178,7 +167,7 @@ async def present(bot: Bot, user_id: int, state: FSMContext) -> None:
 
 def card(data: dict) -> tuple[str, object]:
     item, serial, left = data["queue"][0], data["serial"], len(data["queue"])
-    head = f"🤖 <b>راجع قبل الحفظ</b>  (باقي {left})\n\n" if item.get("ai") else f"(باقي {left})\n\n" if left > 1 else ""
+    head = f"(باقي {left})\n\n" if left > 1 else ""
     tools = [btn("✏️ عدّله", f"aq_fix_{serial}"), btn("⏭ اتركه", f"aq_skip_{serial}")]
     rest = btn("🗑 اترك الباقي كله", f"aq_drop_{serial}", RED) if left > 1 else None
     if trouble := problem(item):
@@ -187,7 +176,7 @@ def card(data: dict) -> tuple[str, object]:
         return (f"{head}❓ {esc(item['q'])}\n\n✍️ اكتب خياراته، كل واحد بسطر.\nأو إذا سؤال صح وخطأ، شنو الجواب؟",
                 kb([btn("✅ صح", f"aq_tf_{serial}_0", GREEN), btn("❌ خطأ", f"aq_tf_{serial}_1", RED)], tools, rest))
     text, rows = option_rows(item, f"aq_{serial}")
-    ask_for = "👇 المأشّر حسب الذكاء. إذا غلط اضغط الصح." if item["right"] is not None else "👇 <b>شنو الجواب الصح؟</b>"
+    ask_for = "👇 <b>شنو الجواب الصح؟</b>"
     ready = left > 1 and all(one["right"] is not None and not problem(one) for one in data["queue"])
     return (f"{head}❓ {esc(item['q'])}\n" + (f"\n{text}\n" if text else "") + f"\n{ask_for}",
             kb(*rows, btn(f"✅ احفظ الكل مثل ما مأشّر ({left})", f"aq_all_{serial}", GREEN) if ready else None, tools, rest))

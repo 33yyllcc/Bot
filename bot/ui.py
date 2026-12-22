@@ -19,7 +19,7 @@ from aiogram.exceptions import (
 )
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReactionTypeEmoji
 
 from bot.database import db
 
@@ -172,34 +172,8 @@ def web_link(text: str) -> str | None:
 
 # ---------------------------------------------------------------- Markdown → HTML
 
-_MATH = {
-    r"\times": "×", r"\cdot": "·", r"\div": "÷", r"\pm": "±", r"\leq": "≤", r"\geq": "≥", r"\le": "≤", r"\ge": "≥",
-    r"\neq": "≠", r"\approx": "≈", r"\infty": "∞", r"\rightarrow": "→", r"\to": "→", r"\Rightarrow": "⇒",
-    r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\delta": "δ", r"\Delta": "Δ", r"\theta": "θ", r"\lambda": "λ",
-    r"\mu": "μ", r"\pi": "π", r"\rho": "ρ", r"\sigma": "σ", r"\omega": "ω", r"\Omega": "Ω", r"\degree": "°",
-    r"\int": "∫", r"\sum": "∑", r"\left": "", r"\right": "", r"\quad": " ", r"\,": " ", r"\;": " ",
-}
-_UP = str.maketrans("0123456789+-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ")
-_DOWN = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
-
-
-def plain_math(text: str) -> str:
-    """رموز LaTeX اللي يكتبها الذكاء تصير رموز تنقرا بتليگرام."""
-    if "\\" not in text and "$" not in text and "^" not in text and "_{" not in text:
-        return text
-    text = re.sub(r"\\[\[\]()]|\$\$?", "", text)
-    text = re.sub(r"\\(?:text|mathrm|mathbf|boxed)\{([^{}]*)\}", r"\1", text)
-    for _ in range(3):
-        text = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
-        text = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", text)
-    for name in sorted(_MATH, key=len, reverse=True):
-        text = text.replace(name, _MATH[name])
-    text = re.sub(r"\^\{?([0-9n+\-]{1,4})\}?", lambda m: m[1].translate(_UP), text)
-    return re.sub(r"_\{([0-9+\-]{1,4})\}", lambda m: m[1].translate(_DOWN), text)
-
-
 def md_to_html(text: str) -> str:
-    """يحول تنسيق Markdown (جواب الذكاء، أو كليشة محفوظة من النسخة القديمة) إلى HTML سليم."""
+    """يحول كليشة Markdown محفوظة من النسخة القديمة إلى HTML سليم."""
     kept: list[str] = []
 
     def keep(piece: str) -> str:
@@ -209,7 +183,7 @@ def md_to_html(text: str) -> str:
     text = text.replace("\x00", "")
     text = re.sub(r"```[^\n`]*\n?(.*?)```", lambda m: keep(f"<pre>{esc(m[1].strip())}</pre>"), text, flags=re.S)
     text = re.sub(r"`([^`\n]+)`", lambda m: keep(f"<code>{esc(m[1])}</code>"), text)
-    text = esc(plain_math(text))
+    text = esc(text)
     text = re.sub(
         r"\[([^\]\n]+)\]\((https?://[^)\s\"]+)\)", lambda m: keep(f'<a href="{m[2]}">{m[1]}</a>'), text
     )
@@ -266,29 +240,70 @@ async def toast(call: CallbackQuery, text: str | None = None, alert: bool = Fals
         await call.answer(clip(text, 190) if text else None, show_alert=alert)
 
 
+# حركات تليگرام اللي تطلع ويه الرسالة الجديدة (قصاصات، نار، گلب…). كل حركة إلها رقم، وإذا أكثر من رقم نجربهم بالترتيب.
+EFFECTS = {
+    "party": ["5046509860389126442"],
+    "fire": ["5104841245755180586"],
+    "like": ["5107584321108051014"],
+    "heart": ["5159385139981059251", "5044134455711629726"],
+}
+
+
+async def with_effect(effect: str | None, send):
+    """send(رقم الحركة أو None). الحركة زينة بس: إذا تليگرام ما قبلها، الرسالة توصل بدونها وما نرجع نجربها."""
+    ids = EFFECTS.get(effect or "") or []
+    if not ids:
+        return await send(None)
+    tried = ids[0]
+    try:
+        return await send(tried)
+    except TelegramBadRequest as error:
+        result = await send(None)
+        if tried in ids:  # وصلت بدونها: العلة بالحركة نفسها
+            ids.remove(tried)
+            log.warning("تليگرام ما قبل الحركة %s: %s", effect, error)
+        return result
+
+
+# تفاعلات يقبلها تليگرام من البوت، بالحرف نفسه (بدون علامة الشكل اللي تضيفها بعض الكيبوردات)
+OK, WRITE, HEART, FIRE = "\U0001F44C", "\u270D", "\u2764", "\U0001F525"
+SHAKE, THINK, SALUTE = "\U0001F91D", "\U0001F914", "\U0001FAE1"
+
+
+async def react(message: Message, emoji: str) -> None:
+    """تفاعل صغير على رسالة المستخدم (👌 ✍ ❤ 🔥…). زينة: إذا ما زبط ما يأثر على شي."""
+    with contextlib.suppress(TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramServerError,
+                             TelegramRetryAfter):
+        await message.react([ReactionTypeEmoji(emoji=emoji)])
+
+
 async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=None, video=None,
-               stay: bool = False) -> None:
-    """يعرض شاشة: يعدل رسالة الزر إذا يگدر، وإلا يدز رسالة جديدة. stay: إذا الرسالة صورة تبقى ويتبدل كلامها."""
+               stay: bool = False, effect: str | None = None) -> int | None:
+    """يعرض شاشة: يعدل رسالة الزر إذا يگدر، وإلا يدز رسالة جديدة. يرجع رقم الرسالة.
+
+    stay: إذا الرسالة صورة تبقى ويتبدل كلامها. effect: حركة تليگرام، وتحتاج رسالة جديدة فالقديمة تنحذف.
+    """
     bot = event.bot
     media = photo or video
     if isinstance(event, CallbackQuery):
         chat_id, message = event.from_user.id, event.message
         if isinstance(message, Message):
-            if stay and message.caption is not None and len(text) <= CAPTION_LIMIT:
+            fresh = bool(effect and EFFECTS.get(effect))
+            if not fresh and stay and message.caption is not None and len(text) <= CAPTION_LIMIT:
                 try:
                     await message.edit_caption(caption=text, reply_markup=markup)
-                    return
+                    return message.message_id
                 except TelegramBadRequest as error:
                     if "not modified" in str(error).lower():
-                        return
-            if message.text is not None and not media and len(text) <= TEXT_LIMIT:
+                        return message.message_id
+            if not fresh and message.text is not None and not media and len(text) <= TEXT_LIMIT:
                 try:
                     await message.edit_text(text, reply_markup=markup)
-                    return
+                    return message.message_id
                 except TelegramBadRequest as error:
                     reason = str(error).lower()
                     if "not modified" in reason:
-                        return
+                        return message.message_id
                     if "parse entities" in reason or "button" in reason:
                         raise
             else:
@@ -300,28 +315,37 @@ async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=
     if media:
         caption = text if len(text) <= CAPTION_LIMIT else None
         send = bot.send_photo if photo else bot.send_video
-        await send(chat_id, media, caption=caption, reply_markup=markup if caption else None)
+        sent = await with_effect(effect, lambda fx: send(
+            chat_id, media, caption=caption, reply_markup=markup if caption else None, message_effect_id=fx))
         if caption:
-            return
-    await send_long(bot, chat_id, text, markup)
+            return sent.message_id
+        effect = None
+    return await send_long(bot, chat_id, text, markup, effect)
 
 
-async def send_long(bot: Bot, chat_id: int, text: str, markup=None) -> None:
+async def send_long(bot: Bot, chat_id: int, text: str, markup=None, effect: str | None = None) -> int:
+    """رسالة جديدة، والطويلة تتقسم. الأزرار والحركة ويه آخر جزء."""
     parts = chunks(text) if len(text) > TEXT_LIMIT else [text]
-    for index, part in enumerate(parts, 1):
-        await bot.send_message(chat_id, part, reply_markup=markup if index == len(parts) else None)
+    for part in parts[:-1]:
+        await bot.send_message(chat_id, part)
+    sent = await with_effect(effect, lambda fx: bot.send_message(
+        chat_id, parts[-1], reply_markup=markup, message_effect_id=fx))
+    return sent.message_id
 
 
 async def ask(event, state: FSMContext, step: State, text: str, cancel: str = "home", *rows) -> None:
-    """يطلب كتابة من المستخدم، ودايماً وياها زر إلغاء."""
+    """يطلب كتابة من المستخدم، ودايماً وياها زر إلغاء. أول ما يجاوب، أزرار السؤال تنشال (Tidy)."""
     await state.set_state(step)
-    await show(event, text, kb(*rows, back(cancel, "✖️ إلغاء")))
+    await state.update_data(prompt=await show(event, text, kb(*rows, back(cancel, "✖️ إلغاء"))))
 
 
 # ---------------------------------------------------------------- الإرسال لناس ثانين
 
 async def deliver(send) -> str:
-    """يدز بدون ما يضيّع: ينتظر إذا تليگرام گال انتظر. يرجع sent أو blocked أو failed."""
+    """يدز بدون ما يضيّع: ينتظر إذا تليگرام گال انتظر.
+
+    يرجع sent، أو blocked (حاظر البوت)، أو refused (تليگرام رافض الرسالة نفسها)، أو failed (الشبكة واگعة).
+    """
     for attempt in range(4):
         try:
             await send()
@@ -334,14 +358,14 @@ async def deliver(send) -> str:
             if "chat not found" in str(error).lower() or "user is deactivated" in str(error).lower():
                 return "blocked"
             log.warning("رسالة انرفضت: %s", error)
-            return "failed"
+            return "refused"
         except (TelegramNetworkError, TelegramServerError):
             await asyncio.sleep(1 + attempt)
     return "failed"
 
 
-async def notify(bot: Bot, user_id: int, text: str, markup=None) -> bool:
-    result = await deliver(lambda: bot.send_message(user_id, text, reply_markup=markup))
+async def notify(bot: Bot, user_id: int, text: str, markup=None, effect: str | None = None) -> bool:
+    result = await deliver(lambda: send_long(bot, user_id, text, markup, effect))
     if result == "blocked":
         await db.run("UPDATE users SET is_blocked = 1 WHERE user_id = ?", user_id)
     return result == "sent"

@@ -53,7 +53,7 @@ async def play(call: CallbackQuery, bot: Bot, user) -> None:
         await toast(call, "هالمقطع انحذف", alert=True)
         return
     user_id, file_id = user["user_id"], row["content_data"]
-    if await deliver(lambda: bot.send_audio(user_id, file_id)) == "failed":
+    if await deliver(lambda: bot.send_audio(user_id, file_id)) != "sent":
         await deliver(lambda: bot.send_voice(user_id, file_id))  # المقطع مسجل كبصمة صوتية
     await points.bump(user_id, f"vibe:{row['id']}", "")
     await points.celebrate(bot, user_id)

@@ -4,10 +4,8 @@ from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
-from aiogram.utils.chat_action import ChatActionSender
 
 from bot import broadcaster, clock, library, people
-from bot.ai import AIError
 from bot.database import db
 from bot.handlers.admin.intake import board, option_rows, pack, read
 from bot.reader import FALSE, TRUE, BadFile, problem, read_options
@@ -50,9 +48,8 @@ async def take(bot: Bot, user_id: int, state: FSMContext, packed: dict) -> None:
         item |= {"options": read_options(packed["text"]), "right": None}
     else:
         try:
-            async with ChatActionSender.typing(bot=bot, chat_id=user_id):
-                drafts = (await read(bot, packed)).drafts
-        except (BadFile, AIError) as error:
+            drafts = await read(bot, packed)
+        except BadFile as error:
             await bot.send_message(user_id, f"⚠️ {error}")
             return
         item = drafts[0]

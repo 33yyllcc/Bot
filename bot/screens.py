@@ -4,19 +4,35 @@ from datetime import date
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot import clock, paused, people, points
+from bot import clock, membership, paused, people, points
 from bot.database import db
 from bot.store import store
 from bot.texts import HOME as HOME_TEXT
-from bot.texts import JOIN, WELCOME
-from bot.ui import BLUE, GREEN, RED, bar, btn, count, esc, kb, link, short_name, show, web_link
+from bot.texts import JOIN, QUOTE, WELCOME
+from bot.ui import BLUE, GREEN, RED, bar, btn, clip, count, esc, kb, link, short_name, show, web_link
 from bot.ui import HOME as HOME_BUTTON
 
 
-def fill(template: str, user) -> str:
-    """{name} بكليشات المالك تصير اسم الطالب."""
+def hello() -> str:
+    """تحية حسب ساعة بغداد."""
+    hour = clock.now().hour
+    if 5 <= hour < 12:
+        return "☀️ صباح الخير"
+    if 12 <= hour < 18:
+        return "🌤 مساء الخير"
+    return "🌙 مساء الخير" if hour >= 18 else "🦉 هلا بسهران الليل"
+
+
+async def quote() -> str:
+    """حكمة اليوم: من جمل التحفيز اللي ضافها المالك، وحدة لكل يوم بالدور."""
+    rows = await db.all("SELECT content_data FROM admin_dynamic_content WHERE content_type = 'motivation' ORDER BY id")
+    return esc(clip(rows[clock.today().toordinal() % len(rows)]["content_data"], 200)) if rows else QUOTE
+
+
+def fill(template: str, user, quote: str = QUOTE) -> str:
+    """كليشات المالك: {name} اسم الطالب، {hello} تحية حسب الوقت، {quote} حكمة اليوم."""
     name = short_name(user["full_name"] or user["first_name"])
-    return template.replace("{name}", esc(name))
+    return template.replace("{name}", esc(name)).replace("{hello}", hello()).replace("{quote}", quote)
 
 
 async def welcome(event, user) -> None:
@@ -24,11 +40,17 @@ async def welcome(event, user) -> None:
                photo=store.get("welcome_photo"))
 
 
-async def join(event, missing: list) -> None:
+def join_keyboard(missing: list) -> InlineKeyboardMarkup:
     rows = [link(f"📢 {channel['title'] or f'القناة {place}'}", channel["url"], BLUE)
             for place, channel in enumerate(missing, 1) if web_link(channel["url"] or "")]
-    await show(event, store.get("sub_text", JOIN), kb(*rows, btn("✅ تم الاشتراك", "verify_final", GREEN)),
-               photo=store.get("sub_photo"))
+    return kb(*rows, btn("✅ تم الاشتراك", "verify_final", GREEN))
+
+
+async def join(event, missing: list) -> None:
+    """شاشة الاشتراك. نتذكر رسالتها: أول ما الطالب يشترك تتبدل وحدها."""
+    shown = await show(event, store.get("sub_text", JOIN), join_keyboard(missing), photo=store.get("sub_photo"),
+                       stay=True)
+    membership.shown(event.from_user.id, shown)
 
 
 def countdown() -> str | None:
@@ -46,8 +68,10 @@ async def status_lines(user) -> str:
     user_id, lines = user["user_id"], []
     if line := countdown():
         lines.append(line)
-    lines.append(f"🔥 ستريك: <b>{count(user['current_streak'] or 0, 'day')}</b>   "
-                 f"⭐ <b>{count(user['total_points'] or 0, 'point')}</b>")
+    streak = user["current_streak"] or 0
+    flames = "🔥" * (1 + (streak >= 7) + (streak >= 30))  # النار تكبر ويه الستريك
+    lines.append(f"{flames} ستريك: <b>{count(streak, 'day')}</b>   ⭐ <b>{count(user['total_points'] or 0, 'point')}</b>")
+    lines.append(f"🎖 {points.title_of(user['total_points'] or 0)[0]}")
     timer = await db.one("SELECT * FROM study_timers WHERE user_id = ? AND phase != 'idle'", user_id)
     if timer:
         left = max(timer["ends_at"] - clock.epoch(), 0) // 60 + 1
@@ -96,10 +120,9 @@ async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
         *await dynamic_rows(0),
         btn("📚 المواد: محاضرات وامتحانات", "exams_menu", BLUE),
         btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else None,
-        [btn("🤖 المساعد الذكي", "ai_chat", BLUE), btn("⏱ سشن دراسي", "timer_menu", BLUE)],
-        [btn("✅ مهامي", "todo_menu"), btn("🤝 ربعي", "partner_menu")],
-        [btn("🏆 الأوائل", "leaderboard"), btn("👤 حسابي", "my_account")],
-        btn("➕ المزيد", "more"),
+        [btn("⏱ سشن دراسي", "timer_menu", BLUE), btn("✅ مهامي", "todo_menu", BLUE)],
+        [btn("🤝 ربعي", "partner_menu"), btn("🏆 الأوائل", "leaderboard")],
+        [btn("👤 حسابي", "my_account"), btn("➕ المزيد", "more")],
         [btn("🛠 لوحة الإدارة", "admin_panel", GREEN) if role else None,
          btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER) else None],
     )
@@ -112,9 +135,15 @@ async def more(event) -> None:
         [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))], HOME_BUTTON))
 
 
-async def home(event, user, role: str | None) -> None:
+async def home_parts(user, role: str | None) -> tuple[str, InlineKeyboardMarkup]:
     user = await people.get(user["user_id"])
-    text = f"{fill(store.get('main_text', HOME_TEXT), user)}\n\n{await status_lines(user)}"
-    await show(event, text, await home_keyboard(user, role))
+    template = store.get("main_text", HOME_TEXT)
+    text = fill(template, user, await quote() if "{quote}" in template else "")
+    return f"{text}\n\n{await status_lines(user)}", await home_keyboard(user, role)
+
+
+async def home(event, user, role: str | None, effect: str | None = None) -> None:
+    text, markup = await home_parts(user, role)
+    await show(event, text, markup, effect=effect)
     if user["is_registered"] and await points.bump(user["user_id"], "home") == 5:
         await points.celebrate(event.bot, user["user_id"], "a40")

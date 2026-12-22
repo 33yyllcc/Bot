@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import clock, membership, people, points, screens
 from bot.database import db
-from bot.ui import GREEN, age_on, btn, date_in, esc, kb, person_name, short_name, show, toast
+from bot.ui import GREEN, SHAKE, age_on, btn, date_in, esc, kb, person_name, react, short_name, show, toast
 
 router = Router()
 
@@ -28,12 +28,18 @@ def birth_date(text: str):
     return born if born and AGES[0] <= age_on(born, clock.today()) <= AGES[1] else None
 
 
-async def enter(event, bot: Bot, user, role: str | None) -> None:
-    """بعد التسجيل: الاشتراك، ثم الدعوة إذا جاي من رابط، ثم القائمة."""
-    if not role and (missing := await membership.missing(bot, user["user_id"], fresh=True)):
+async def enter(event, bot: Bot, user, role: str | None, effect: str | None = None, checked: bool = False) -> None:
+    """بعد التسجيل: الاشتراك، ثم القائمة، ثم الدعوة إذا جاي من رابط."""
+    if not role and not checked and (missing := await membership.missing(bot, user["user_id"], fresh=True)):
         await screens.join(event, missing)
         return
-    await screens.home(event, user, role)
+    await screens.home(event, user, role, effect)
+    await after_entry(bot, user)
+
+
+async def after_entry(bot: Bot, user) -> None:
+    """بعد ما يدخل: أوسمته الجديدة، ودعوته إذا جاي من رابط شريك أو مجموعة. (اللي واگف على شاشة الاشتراك ينتظر.)"""
+    await points.celebrate(bot, user["user_id"])
     if user["pending_link"]:
         await db.run("UPDATE users SET pending_link = NULL WHERE user_id = ?", user["user_id"])
         await open_link(bot, user["user_id"], user["pending_link"])
@@ -83,6 +89,7 @@ async def got_name(message: Message, state: FSMContext) -> None:
     if not name:
         await message.answer(BAD_NAME)
         return
+    await react(message, SHAKE)
     await state.update_data(name=name)
     await state.set_state(Register.born)
     await message.answer(
@@ -115,8 +122,7 @@ async def finish(call: CallbackQuery, state: FSMContext, bot: Bot, user, role) -
         data["name"], data["born"], int(call.data.endswith("1")), user["user_id"])
     user, _ = await people.check_in(await people.get(user["user_id"]))
     await toast(call, "🎉 تم التسجيل!")
-    await enter(call, bot, user, role)
-    await points.celebrate(bot, user["user_id"])
+    await enter(call, bot, user, role, effect="party")
 
 
 @router.callback_query(F.data == "verify_final")
@@ -124,9 +130,12 @@ async def verify(call: CallbackQuery, bot: Bot, user, role) -> None:
     if not user["is_registered"] and not role:
         await screens.welcome(call, user)
         return
-    if not role and await membership.missing(bot, user["user_id"], fresh=True):
-        await toast(call, "⚠️ بعدك ما مشترك بكل القنوات", alert=True)
+    left = [] if role else await membership.missing(bot, user["user_id"], fresh=True)
+    if left:
+        names = "، ".join(channel["title"] or "القناة" for channel in left)
+        await toast(call, f"⚠️ بعدك ما مشترك بـ: {names}", alert=True)
+        await screens.join(call, left)  # تبقى بالشاشة القنوات الباقية بس
         return
-    await toast(call, "✅ تمام!")
-    await enter(call, bot, user, role)
+    await toast(call, "✅ تمام، نورت!")
+    await enter(call, bot, user, role, effect="heart", checked=True)
 

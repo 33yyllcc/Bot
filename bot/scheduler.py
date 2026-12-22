@@ -5,10 +5,10 @@ import logging
 
 from aiogram import Bot
 
-from bot import backup, clock, study
+from bot import backup, broadcaster, clock, people, study
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
-from bot.ui import BLUE, HOME, btn, chunks, esc, kb
+from bot.ui import BLUE, HOME, btn, esc, kb, notify, send_long, short_name
 
 log = logging.getLogger(__name__)
 
@@ -49,11 +49,10 @@ async def capsules(bot: Bot) -> None:
            WHERE c.is_opened = 0 AND c.open_date <= ? AND u.is_blocked = 0 ORDER BY c.id""", clock.day())
     for capsule in due:
         head = f"✉️ <b>وصلت كبسولة الزمن!</b>\nهذي كتبتها لنفسك يوم {str(capsule['created_at'])[:10]}:\n\n"
-        parts = chunks(head + esc(capsule["message_text"]))
+        text = head + esc(capsule["message_text"])
 
-        async def send(_, user_id=capsule["user_id"], parts=parts):
-            for part in parts:
-                await bot.send_message(user_id, part)
+        async def send(_, user_id=capsule["user_id"], text=text):
+            await send_long(bot, user_id, text, effect="heart")
 
         result = await send_paced(bot, [capsule["user_id"]], send)
         if result["sent"]:
@@ -64,12 +63,33 @@ async def capsules(bot: Bot) -> None:
 async def tidy(_: Bot) -> None:
     """نسخة الليل، وتنظيف العدادات القديمة."""
     await backup.make_daily()
+    await broadcaster.tidy()
     await db.run("DELETE FROM counters WHERE day != '' AND day < ?", clock.day(-7))
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
     await db.run("DELETE FROM group_sessions WHERE ends_at < ?", clock.epoch() - 7 * 86400)
 
 
-JOBS = [(4, "tidy", tidy), (8, "morning", morning), (18, "capsules", capsules), (20, "scold", scold)]
+async def birthdays(bot: Bot) -> None:
+    """كل عام وإنت بخير، ودرع ستريك هدية."""
+    today = clock.today()
+    rows = await db.all(
+        """SELECT user_id, full_name, first_name, dob FROM users
+           WHERE is_registered = 1 AND is_blocked = 0 AND substr(dob, 5, 6) = ?""", today.strftime("-%m-%d"))
+    for row in rows:
+        age = today.year - int(row["dob"][:4]) if row["dob"][:4].isdigit() else 0
+        await db.run("UPDATE users SET shields = MIN(COALESCE(shields, 0) + 1, ?) WHERE user_id = ?",
+                     people.MAX_SHIELDS, row["user_id"])
+        name = esc(short_name(row["full_name"] or row["first_name"]))
+        await notify(bot, row["user_id"],
+                     f"🎂 <b>كل عام وإنت بخير {name}!</b>\n\n"
+                     + (f"صار عمرك {age}، و" if 10 <= age <= 70 else "")
+                     + "هالسنة سنة النجاح إن شاء الله 🤍\n\n🎁 هديتك منا: <b>درع ستريك</b> يحميك من يوم غياب.",
+                     kb(HOME), effect="party")
+        await asyncio.sleep(0.05)
+
+
+JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays), (18, "capsules", capsules),
+        (20, "scold", scold)]
 
 
 async def due_jobs() -> list:

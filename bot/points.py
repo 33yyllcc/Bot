@@ -25,7 +25,7 @@ BADGES = {
     "a10": ("🛡", "الحالم", "حددت كلية أحلامك"),
     "a11": ("🤝", "الوفي", "صار عندك شريك دراسة"),
     "a12": ("✉️", "مسافر الزمن", "كتبت كبسولة زمنية"),
-    "a13": ("🧠", "الفيلسوف", "سألت المساعد الذكي 10 أسئلة"),
+    "a13": ("📖", "القارئ", "فتحت 10 محاضرات"),
     "a14": ("🧘", "ملك التركيز", "سشن وحدة 90 دقيقة"),
     "a15": ("📝", "المنظم", "كملت 20 مهمة"),
     "a16": ("🐘", "الوزن الثقيل", "10 ساعات دراسة بيوم واحد"),
@@ -71,7 +71,7 @@ SUBJECT_BADGES = {
 }
 
 # الأقسام اللي لازم تنفتح لوسام المكتشف
-SECTIONS = {"exams", "daily", "timer", "tasks", "ai", "partner", "vibes", "account", "board", "settings", "about"}
+SECTIONS = {"exams", "daily", "timer", "tasks", "partner", "vibes", "account", "board", "settings", "about"}
 
 
 def title_of(points: int) -> tuple[str, int | None]:
@@ -161,7 +161,8 @@ async def _earned(user_id: int) -> set[str]:
     give("a10", user["dream_college"])
     give("a11", user["study_buddy_id"])
     give("a12", await db.value("SELECT 1 FROM time_capsules WHERE user_id = ? LIMIT 1", user_id))
-    give("a13", await counted(user_id, "ai_total", "") >= 10)
+    give("a13", await db.value("SELECT COUNT(*) FROM counters WHERE user_id = ? AND key LIKE 'lecture:%'",
+                               user_id) >= 10)
     give("a14", await db.value("SELECT MAX(minutes_studied) FROM study_history WHERE user_id = ?",
                                user_id, default=0) >= 90)
     give("a15", await counted(user_id, "tasks_done", "") >= 20)
@@ -229,11 +230,25 @@ async def review(user_id: int, *extra: str) -> list[str]:
     return fresh
 
 
+async def promoted(user_id: int) -> str | None:
+    """اللقب الجديد إذا نقاط الطالب عبرت عتبته من آخر مرة. أول مرة نسجل لقبه بس، بدون تبشير."""
+    total = await db.value("SELECT total_points FROM users WHERE user_id = ?", user_id, default=0)
+    level = sum(total >= need for need, _ in TITLES) - 1
+    known = await db.value("SELECT n FROM counters WHERE user_id = ? AND key = 'title' AND day = ''", user_id)
+    if known != level:
+        await db.run(
+            """INSERT INTO counters (user_id, key, day, n) VALUES (?, 'title', '', ?)
+               ON CONFLICT(user_id, key, day) DO UPDATE SET n = excluded.n""", user_id, level)
+    return TITLES[level][1] if known is not None and level > known else None
+
+
 async def celebrate(bot: Bot, user_id: int, *extra: str) -> None:
-    """يراجع الأوسمة ويبشّر الطالب بالجديد، برسالة وحدة."""
-    fresh = await review(user_id, *extra)
-    if not fresh:
+    """يراجع الأوسمة واللقب ويبشّر الطالب بالجديد، برسالة وحدة وياها قصاصات."""
+    fresh, title = await review(user_id, *extra), await promoted(user_id)
+    if not fresh and not title:
         return
-    lines = [f"{BADGES[b][0]} <b>{BADGES[b][1]}</b>: {BADGES[b][2]}" for b in fresh[:10]]
-    head = "🏅 <b>وسام جديد!</b>" if len(fresh) == 1 else "🏅 <b>أوسمة جديدة!</b>"
-    await notify(bot, user_id, head + "\n\n" + "\n".join(lines), kb([btn("🏅 كل أوسمتي", "view_achievements"), HOME]))
+    parts = [f"🎖 <b>لقب جديد: {title}</b>\nنقاطك رفعتك مرتبة. كمّل!"] if title else []
+    if fresh:
+        lines = [f"{BADGES[b][0]} <b>{BADGES[b][1]}</b>: {BADGES[b][2]}" for b in fresh[:10]]
+        parts.append(("🏅 <b>وسام جديد!</b>" if len(fresh) == 1 else "🏅 <b>أوسمة جديدة!</b>") + "\n\n" + "\n".join(lines))
+    await notify(bot, user_id, "\n\n".join(parts), kb([btn("🏅 كل أوسمتي", "view_achievements"), HOME]), effect="party")

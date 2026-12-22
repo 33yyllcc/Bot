@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.handlers.admin import daily, where
-from bot.handlers.admin.intake import board, pack
+from bot.handlers.admin.intake import board, can_read, pack
 from bot.ui import BLUE, GREEN, btn, clip, count, esc, kb, show
 
 router = Router()
@@ -49,7 +49,7 @@ async def ask_what(bot: Bot, user_id: int, state: FSMContext) -> None:
         return
     items = (await state.get_data())["items"]
     only_quiz = all(item["kind"] == "poll" for item in items)
-    can_ask = all(item["kind"] in ("poll", "photo", "document", "text") for item in items)
+    can_ask = all(can_read(item) for item in items)
     short = len(items) == 1 and items[0]["kind"] != "document"
     name = items[0]["name"] or clip(items[0]["text"], 40)
     text = f"📥 <b>وصلت</b>{': ' + esc(name) if len(items) == 1 and name else ''}"
