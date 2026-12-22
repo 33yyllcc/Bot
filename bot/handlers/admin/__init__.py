@@ -10,6 +10,7 @@ from bot.handlers.admin import (
     data,
     lectures,
     mood,
+    pack,
     panel,
     questions,
     quick,
@@ -27,6 +28,6 @@ def build_admin() -> Router:
         router.callback_query.filter(who)
     owners.include_routers(panel.router, setup.router, broadcast.router, staff.router, data.router)
     team.include_routers(tree.router, where.router, lectures.router, questions.router, daily.router, buttons.router,
-                         mood.router, quick.router)
+                         mood.router, pack.router, quick.router)
     root.include_routers(owners, team)
     return root

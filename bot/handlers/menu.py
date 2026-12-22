@@ -13,14 +13,9 @@ from bot.ui import HOME, back, deliver, esc, kb, show, toast
 router = Router()
 
 
-@router.callback_query(F.data.in_({"home", "back_to_main", "open_menu_0"}))
+@router.callback_query(F.data.in_({"home", "back_to_main", "open_menu_0", "more"}))  # more: زر برسائل قديمة
 async def home(call: CallbackQuery, user, role) -> None:
     await screens.home(call, user, role)
-
-
-@router.callback_query(F.data == "more")
-async def more(call: CallbackQuery) -> None:
-    await screens.more(call)
 
 
 @router.callback_query(F.data.regexp(r"^open_menu_\d+$"))

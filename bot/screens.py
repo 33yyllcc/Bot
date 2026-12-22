@@ -10,7 +10,6 @@ from bot.store import store
 from bot.texts import HOME as HOME_TEXT
 from bot.texts import JOIN, QUOTE, WELCOME
 from bot.ui import BLUE, GREEN, RED, bar, btn, clip, count, esc, kb, link, short_name, show, web_link
-from bot.ui import HOME as HOME_BUTTON
 
 
 def hello() -> str:
@@ -119,20 +118,15 @@ async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
         btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
         *await dynamic_rows(0),
         btn("📚 المواد: محاضرات وامتحانات", "exams_menu", BLUE),
-        btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else None,
-        [btn("⏱ سشن دراسي", "timer_menu", BLUE), btn("✅ مهامي", "todo_menu", BLUE)],
-        [btn("🤝 ربعي", "partner_menu"), btn("🏆 الأوائل", "leaderboard")],
-        [btn("👤 حسابي", "my_account"), btn("➕ المزيد", "more")],
+        [btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else btn("⭐ تحدي اليوم", "daily_open", BLUE),
+         btn("⏱ سشن دراسي", "timer_menu", BLUE)],
+        [btn("✅ مهامي", "todo_menu", BLUE), btn("🤝 ربعي", "partner_menu", BLUE)],
+        [btn("🏆 الأوائل", "leaderboard", BLUE), btn("👤 حسابي", "my_account", BLUE)],
+        [btn("🎧 أجواء دراسية", "study_vibes"), btn("✉️ كبسولة الزمن", "capsule_menu")],
+        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))],
         [btn("🛠 لوحة الإدارة", "admin_panel", GREEN) if role else None,
          btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER) else None],
     )
-
-
-async def more(event) -> None:
-    await show(event, "➕ <b>المزيد</b>", kb(
-        btn("⭐ تحدي اليوم", "daily_open", BLUE),
-        [btn("🎧 أجواء دراسية", "study_vibes", BLUE), btn("✉️ كبسولة الزمن", "capsule_menu", BLUE)],
-        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))], HOME_BUTTON))
 
 
 async def home_parts(user, role: str | None) -> tuple[str, InlineKeyboardMarkup]:

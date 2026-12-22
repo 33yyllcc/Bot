@@ -22,7 +22,8 @@ class Tree(StatesGroup):
 
 async def panel(event, role: str) -> None:
     await show(event, "🛠 <b>لوحة الإدارة</b>\n\nشنو تريد تضيف؟\n\n"
-                      "<i>أسرع طريقة: دز الملف أو السؤال هنا مباشرة، وأنا أسألك وين أحطه.</i>", kb(
+                      "<i>أسرع طريقة: دز الملف أو السؤال هنا مباشرة، وأنا أسألك وين أحطه.\n"
+                      "📦 عندك ملف أسئلة جاهز (json)؟ دزه هنا وينضاف كله بضغطة.</i>", kb(
         btn("📚 أضف محاضرات", "go_lec", GREEN), btn("❓ أضف أسئلة", "go_q", GREEN),
         btn("⭐ تحدي اليوم", "add_daily_q", BLUE), btn("🗂 المواد: شوف وعدّل", "manage_content", BLUE),
         [btn("🔘 أزرار القائمة", "bm_0"), btn("🧠 التحفيز والأجواء", "manage_psychology")],
