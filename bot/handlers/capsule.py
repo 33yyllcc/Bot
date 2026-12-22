@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import clock, points
 from bot.database import db
 from bot.store import store
-from bot.ui import BLUE, GREEN, HEART, ask, back, btn, count, date_in, kb, react, show, toast
+from bot.ui import HEART, ask, back, btn, count, date_in, kb, react, show, toast
 
 router = Router()
 
@@ -29,7 +29,7 @@ async def menu(call: CallbackQuery, user) -> None:
     text = "✉️ <b>كبسولة الزمن</b>\n\nاكتب رسالة لنفسك: شلون شعورك اليوم، وشنو تتمنى. توصلك باليوم اللي تختاره."
     if rows:
         text += f"\n\n🔒 عندك {count(len(rows), 'capsule')} مسدودة، أقربها تنفتح يوم <b>{rows[0]['open_date']}</b>."
-    await show(call, text, kb(btn("✍️ أكتب كبسولة", "cap_write_new", GREEN), back("my_account")))
+    await show(call, text, kb(btn("✍️ أكتب كبسولة", "cap_write_new"), back("my_account")))
 
 
 @router.callback_query(F.data == "cap_write_new")
@@ -51,9 +51,9 @@ async def got_text(message: Message, state: FSMContext) -> None:
     await state.set_state(Capsule.day)
     results = store.get("results_date")
     await message.answer("📅 شوكت توصلك؟ اختار، أو اكتب تاريخ (يوم/شهر/سنة).", reply_markup=kb(
-        btn(f"🎓 يوم النتائج ({results})", f"cap_on_{results}", GREEN) if results and results > clock.day() else None,
-        [btn("بعد شهر", f"cap_on_{clock.day(30)}", BLUE), btn("بعد 3 أشهر", f"cap_on_{clock.day(91)}", BLUE),
-         btn("بعد سنة", f"cap_on_{clock.day(365)}", BLUE)],
+        btn(f"🎓 يوم النتائج ({results})", f"cap_on_{results}") if results and results > clock.day() else None,
+        [btn("بعد شهر", f"cap_on_{clock.day(30)}"), btn("بعد 3 أشهر", f"cap_on_{clock.day(91)}"),
+         btn("بعد سنة", f"cap_on_{clock.day(365)}")],
         back("capsule_menu", "✖️ إلغاء")))
 
 

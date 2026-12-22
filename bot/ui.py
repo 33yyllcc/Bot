@@ -25,7 +25,8 @@ from bot.database import db
 
 log = logging.getLogger(__name__)
 
-# الألوان إلها معنى واحد بكل البوت: أزرق = الطريق الأساسي، أخضر = ابدأ أو أضف أو وافق، أحمر = حذف أو طلوع.
+# الألوان بكل البوت من شكل الصف: زرين أو أكثر بصف واحد أزرق، والزر اللي وحده أخضر. والأحمر بس للحذف والإنهاء والطلوع.
+# kb() هي اللي تلون، فالزر ما يحدد لونه إلا إذا أحمر، أو لونه إله معنى (fixed).
 BLUE, GREEN, RED = "primary", "success", "danger"
 
 LINE = "━━━━━━━━━━━━━━"
@@ -201,21 +202,33 @@ def md_to_html(text: str) -> str:
 
 # ---------------------------------------------------------------- الأزرار
 
+class Painted(InlineKeyboardButton):
+    """زر لونه إله معنى: لون اختاره المالك، أو خيارات سؤال لازم تتشابه. ترتيب الصف ما يغيره."""
+
+
 def btn(text: str, to: str, style: str | None = None) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=clip(text, 60), callback_data=to, style=style)
 
 
-def link(text: str, url: str, style: str | None = None) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=clip(text, 60), url=url, style=style)
+def link(text: str, url: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=clip(text, 60), url=url)
+
+
+def fixed(button: InlineKeyboardButton, style: str | None) -> Painted:
+    return Painted(**button.model_dump(exclude_none=True) | {"style": style})
+
+
+def _paint(cell: InlineKeyboardButton, style: str) -> InlineKeyboardButton:
+    return cell if isinstance(cell, Painted) or cell.style == RED else cell.model_copy(update={"style": style})
 
 
 def kb(*rows) -> InlineKeyboardMarkup:
-    """كل صف: زر، أو قائمة أزرار، أو None (ينشال)."""
+    """كل صف: زر، أو قائمة أزرار، أو None (ينشال). وهنا تتلون: الزرين أزرق، والوحيد أخضر."""
     keyboard = []
     for row in rows:
         cells = [row] if isinstance(row, InlineKeyboardButton) else [cell for cell in row or () if cell]
         if cells:
-            keyboard.append(cells)
+            keyboard.append([_paint(cell, BLUE if len(cells) > 1 else GREEN) for cell in cells])
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 

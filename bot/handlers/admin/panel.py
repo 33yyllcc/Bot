@@ -13,7 +13,7 @@ from bot.database import db
 from bot.filters import FOUNDER_ONLY
 from bot.people import FOUNDER
 from bot.store import store
-from bot.ui import BLUE, GREEN, HOME, RED, back, bar, btn, count, duration, esc, kb, show, toast
+from bot.ui import HOME, RED, back, bar, btn, count, duration, esc, kb, show, toast
 
 router = Router()
 STARTED = time.monotonic()
@@ -24,13 +24,13 @@ async def panel(call: CallbackQuery, role) -> None:
     active = await db.value("SELECT COUNT(*) FROM users WHERE last_active_date = ?", clock.day())
     funded = await db.value("SELECT COUNT(*) FROM channels WHERE goal > 0")
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
-        btn("📊 الأرقام", "owner_stats", BLUE),
-        [btn("📢 إذاعة", "broad_msg", BLUE), btn(f"💰 تمويل ({funded})" if funded else "💰 تمويل", "promo_menu", GREEN)],
-        btn("➕ إضافة محتوى", "admin_panel", GREEN),
-        [btn("👥 الكادر", "staff_menu", BLUE), btn("⚙️ الإعدادات", "settings_main", BLUE)],
+        btn("📊 الأرقام", "owner_stats"),
+        [btn("📢 إذاعة", "broad_msg"), btn(f"💰 تمويل ({funded})" if funded else "💰 تمويل", "promo_menu")],
+        btn("➕ إضافة محتوى", "admin_panel"),
+        [btn("👥 الكادر", "staff_menu"), btn("⚙️ الإعدادات", "settings_main")],
         btn("🖥 السيرفر", "server_stats"),
         [btn("💾 نسخة احتياطية", "owner_backup"), btn("📤 استرجاع", "owner_restore", RED)],
-        [btn("⬇️ تحديث البوت", "owner_update", GREEN) if role == FOUNDER else None,
+        [btn("⬇️ تحديث البوت", "owner_update") if role == FOUNDER else None,
          btn("🔄 إعادة تشغيل", "owner_restart", RED)], HOME))
 
 
@@ -81,7 +81,7 @@ async def stats(call: CallbackQuery) -> None:
         f"📚 {quizzes:,} امتحان، {questions:,} سؤال   👥 {groups:,} مجموعة",
     ]
     await show(call, "\n".join(line for line in lines if line is not None), kb(
-        btn("🔄 حدّث", "owner_stats", BLUE), back("owner_panel")))
+        btn("🔄 حدّث", "owner_stats"), back("owner_panel")))
 
 
 @router.callback_query(F.data == "server_stats")
@@ -99,7 +99,7 @@ async def server(call: CallbackQuery) -> None:
     ]
     if disk.percent > 90:
         lines += ["", "⚠️ القرص شبه ممتلئ."]
-    await show(call, "\n".join(lines), kb(btn("🔄 حدّث", "server_stats", BLUE), back("owner_panel")))
+    await show(call, "\n".join(lines), kb(btn("🔄 حدّث", "server_stats"), back("owner_panel")))
 
 
 @router.callback_query(F.data == "owner_restart")

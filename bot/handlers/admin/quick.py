@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.handlers.admin import daily, where
 from bot.handlers.admin.intake import board, can_read, pack
-from bot.ui import BLUE, GREEN, btn, clip, count, esc, kb, show
+from bot.ui import btn, clip, count, esc, kb, show
 
 router = Router()
 
@@ -56,9 +56,9 @@ async def ask_what(bot: Bot, user_id: int, state: FSMContext) -> None:
     if len(items) > 1:
         text = f"📥 <b>وصلت {count(len(items), 'message')}</b>"
     await board.put(bot, user_id, f"{text}\n\nشنو أسوي بيها؟", kb(
-        btn("📚 أحفظها محاضرة", "qk_lec", GREEN) if not only_quiz else None,
-        btn("❓ أحفظها أسئلة", "qk_q", GREEN) if can_ask else None,
-        btn("⭐ أخليها تحدي اليوم", "qk_day", BLUE) if can_ask and short else None,
+        btn("📚 أحفظها محاضرة", "qk_lec") if not only_quiz else None,
+        btn("❓ أحفظها أسئلة", "qk_q") if can_ask else None,
+        btn("⭐ أخليها تحدي اليوم", "qk_day") if can_ask and short else None,
         btn("✖️ ولا شي", "qk_no")))
 
 

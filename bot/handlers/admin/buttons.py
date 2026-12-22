@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.database import db
 from bot.handlers.admin.intake import board, pack
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, clip, count, esc, kb, show, toast, web_link
+from bot.ui import BLUE, GREEN, RED, ask, back, btn, clip, count, esc, fixed, kb, show, toast, web_link
 
 router = Router()
 
@@ -45,13 +45,13 @@ async def editor(event, parent_id: int) -> None:
     rows: dict[int, list] = {}
     for item in await db.all("SELECT * FROM buttons WHERE parent_id = ? ORDER BY row_idx, col_idx, id", parent_id):
         broken = item["action_type"] == "url" and not web_link(item["url"] or "")
+        cell = btn(("⚠️ " if broken else "") + (item["name"] or "زر"), f"be_{item['id']}")
         rows.setdefault(item["row_idx"] or 0, []).append(
-            btn(("⚠️ " if broken else "") + (item["name"] or "زر"), f"be_{item['id']}",
-                item["color"] if item["color"] in (BLUE, GREEN, RED) else None))
+            fixed(cell, item["color"]) if item["color"] in (BLUE, GREEN, RED) else cell)
     where = f"جوه «{esc(parent['name'])}»" if parent else "بأول القائمة الرئيسية"
     await show(event, f"🔘 <b>أزرار القائمة</b>\nالأزرار اللي تطلع {where}.\n\n"
                       + ("اضغط على الزر حتى تعدله." if rows else "بعد ماكو أزرار."), kb(
-        *[rows[key] for key in sorted(rows)], btn("➕ زر جديد", f"add_btn_to_{parent_id}", GREEN),
+        *[rows[key] for key in sorted(rows)], btn("➕ زر جديد", f"add_btn_to_{parent_id}"),
         back(f"be_{parent_id}" if parent else "admin_panel")))
 
 
@@ -73,7 +73,7 @@ async def got_name(message: Message, state: FSMContext) -> None:
     await state.set_state(Add.kind)
     parent_id = (await state.get_data())["parent"]
     await message.answer("⚙️ من ينضغط، شنو يصير؟", reply_markup=kb(
-        *[btn(name, f"act_{kind}", BLUE) for kind, name in KINDS.items()], back(f"bm_{parent_id}", "✖️ إلغاء")))
+        *[btn(name, f"act_{kind}") for kind, name in KINDS.items()], back(f"bm_{parent_id}", "✖️ إلغاء")))
 
 
 @router.callback_query(Add.kind, F.data.regexp(r"^act_(submenu|multiple|random|url)$"), flags={"keep": True})
@@ -131,13 +131,13 @@ async def manage(event, button_id: int, note: str = "") -> None:
         lines += ["", note]
     colour = item["color"] or "default"
     await show(event, "\n".join(lines), kb(
-        btn("📂 الأزرار اللي داخله", f"bm_{button_id}", BLUE) if kind == "submenu" else None,
-        [btn("📥 أضف محتوى", f"add_content_{button_id}", GREEN), btn("👀 جربه", f"simulate_btn_{button_id}", BLUE)]
+        btn("📂 الأزرار اللي داخله", f"bm_{button_id}") if kind == "submenu" else None,
+        [btn("📥 أضف محتوى", f"add_content_{button_id}"), btn("👀 جربه", f"simulate_btn_{button_id}")]
         if fills else None,
         btn("🧹 امسح المحتوى", f"clear_content_{button_id}", RED) if fills else None,
-        [btn("✏️ الاسم", f"bt_name_{button_id}", BLUE),
-         btn("🔗 الرابط", f"bt_url_{button_id}", BLUE) if kind == "url" else None],
-        [btn(f"• {icon} •" if colour == value else icon, f"bt_color_{button_id}_{value}", style)
+        [btn("✏️ الاسم", f"bt_name_{button_id}"),
+         btn("🔗 الرابط", f"bt_url_{button_id}") if kind == "url" else None],
+        [fixed(btn(f"• {icon} •" if colour == value else icon, f"bt_color_{button_id}_{value}"), style)
          for icon, value, style in COLORS],
         [btn("⬆️ صعّد", f"bt_up_{button_id}"), btn("⬇️ نزّل", f"bt_down_{button_id}"),
          btn("↵ بسطر وحده", f"bt_split_{button_id}") if await neighbours(item) > 1
@@ -252,7 +252,7 @@ async def collect(event, state: FSMContext, button_id: int) -> None:
     await state.set_state(Edit.content)
     await state.set_data({"button": button_id})
     await show(event, "📥 دز المحتوى: نص، صورة، فيديو، ملف، صوت، ستيكر. واحد أو هواية سوا.\nمن تخلص اضغط «خلصت».",
-               kb(btn("✅ خلصت", f"be_{button_id}", GREEN)))
+               kb(btn("✅ خلصت", f"be_{button_id}")))
 
 
 @router.message(Edit.content)
@@ -268,7 +268,7 @@ async def got_content(message: Message, state: FSMContext, bot: Bot, user) -> No
                VALUES (?, ?, ?, ?, ?, 1)""", button_id, content["kind"], content["file"], content["html"], place)
     board.later(user["user_id"], lambda: board.put(
         bot, user["user_id"], f"✅ <b>انحفظ</b>، صار بالزر {count(place, 'item')}.\nدز غيرها، أو اضغط «خلصت».",
-        kb(btn("✅ خلصت", f"be_{button_id}", GREEN))))
+        kb(btn("✅ خلصت", f"be_{button_id}"))))
 
 
 @router.callback_query(F.data.regexp(r"^clear_content_\d+$"))

@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import broadcaster
 from bot.database import db
 from bot.handlers.admin.intake import board
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, clip, count, deliver, esc, kb, show, toast, web_link
+from bot.ui import RED, ask, back, btn, clip, count, deliver, esc, kb, show, toast, web_link
 
 router = Router()
 
@@ -77,12 +77,12 @@ def panel(data: dict, people: int | None = None) -> tuple[str, object]:
         lines.append(f"🔘 الزر: {esc(button['text'])}")
     can_button = not forward and not many
     return "\n".join(lines), kb(
-        btn("👀 جربها عليّ أول", "cast_try", BLUE),
+        btn("👀 جربها عليّ أول", "cast_try"),
         [btn("↪️ خليها توجيه" if not forward else "📨 خليها من البوت", "cast_kind"),
          btn("🔔 رجّع الصوت" if silent else "🔕 بدون صوت", "cast_silent")],
         [btn("✨ غيّر الحركة", "cast_effect") if not many else None,
          (btn("🗑 شيل الزر", "cast_nobutton") if button else btn("🔘 أضف زر رابط", "cast_button")) if can_button else None],
-        [back("owner_panel", "✖️ إلغاء"), btn("📢 ذيعها", "cast_go", GREEN)])
+        [back("owner_panel", "✖️ إلغاء"), btn("📢 ذيعها", "cast_go")])
 
 
 async def show_panel(event, state: FSMContext) -> None:

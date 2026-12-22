@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import clock, membership
 from bot.database import db
 from bot.handlers.admin.setup import reach, target_of
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, clip, esc, kb, number_in, show, toast, web_link
+from bot.ui import RED, ask, back, btn, clip, esc, kb, number_in, show, toast, web_link
 
 router = Router()
 
@@ -44,8 +44,8 @@ async def menu(call: CallbackQuery) -> None:
     if not rows:
         lines.append("ماكو تمويل شغّال هسه.")
     await show(call, "\n".join(lines).strip(), kb(
-        *[btn(f"📢 {row['title'] or row['channel_id']}", f"promo_open_{row['n']}", BLUE) for row in rows],
-        btn("➕ تمويل جديد", "promo_new", GREEN),
+        *[btn(f"📢 {row['title'] or row['channel_id']}", f"promo_open_{row['n']}") for row in rows],
+        btn("➕ تمويل جديد", "promo_new"),
         [btn("🔄 حدّث", "promo_menu") if rows else None, btn(f"📜 السابقة ({past})", "promo_past") if past else None],
         back("owner_panel")))
 
@@ -64,7 +64,7 @@ def _taken(row) -> str | None:
 
 async def _ask_goal(event, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
     await state.set_data({"channel": channel_id, "url": url, "title": clip(title or "القناة", 50)})
-    cells = [btn(f"{goal:,}", f"promo_goal_{goal}", BLUE) for goal in GOALS]
+    cells = [btn(f"{goal:,}", f"promo_goal_{goal}") for goal in GOALS]
     await ask(event, state, Promo.goal,
               f"💰 <b>{esc(title or 'القناة')}</b> (2 من 2)\n\nكم مشترك تريد توصللها من البوت؟\n"
               "اختار عدد، أو اكتب الرقم اللي تريده.", "promo_menu", cells[:3], cells[3:])
@@ -119,7 +119,7 @@ async def _confirm(event, state: FSMContext, goal: int) -> None:
                       f"🎯 العدد: <b>{goal:,}</b> مشترك\n\n"
                       "من تبدي، كل طالب لازم يشترك بيها حتى يكمل بالبوت. ينحسب اللي البوت طلب منه واشترك، "
                       "ومرة وحدة حتى لو طلع ورجع.\nأول ما يوصل العدد توگف وحدها.",
-               kb(btn("🚀 ابدي التمويل", "promo_start", GREEN), back("promo_menu", "✖️ إلغاء")))
+               kb(btn("🚀 ابدي التمويل", "promo_start"), back("promo_menu", "✖️ إلغاء")))
 
 
 @router.callback_query(Promo.goal, F.data.regexp(r"^promo_goal_\d+$"), flags={"keep": True})
@@ -169,7 +169,7 @@ async def one(call: CallbackQuery, bot: Bot) -> None:
     if not state["ok"]:
         lines += ["", "⚠️ <b>البوت مو أدمن بالقناة</b>، فما يگدر يفحص ولا يحسب. رجّعه أدمن."]
     await show(call, "\n".join(line for line in lines if line is not None), kb(
-        btn("🔄 حدّث", f"promo_open_{row['n']}", BLUE),
+        btn("🔄 حدّث", f"promo_open_{row['n']}"),
         [btn("✏️ غيّر العدد", f"promo_edit_{row['n']}"), btn("⏹ وگف التمويل", f"promo_stop_{row['n']}", RED)],
         back("promo_menu")))
 

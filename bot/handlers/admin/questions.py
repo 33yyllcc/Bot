@@ -9,7 +9,7 @@ from bot import library
 from bot.database import db
 from bot.handlers.admin.intake import board, option_rows, pack, read
 from bot.reader import FALSE, TRUE, WHY_ROOM, BadFile, as_text, problem, read_options, read_text
-from bot.ui import BLUE, CAPTION_LIMIT, GREEN, RED, ask, back, btn, clip, count, esc, kb, show, toast
+from bot.ui import CAPTION_LIMIT, RED, ask, back, btn, clip, count, esc, kb, show, toast
 
 router = Router()
 
@@ -44,8 +44,8 @@ async def choose_quiz(event, state: FSMContext, bot: Bot, user_id: int, code: st
     await state.set_data({"place": code, "items": items})
     spot = await library.place(code)
     await show(event, f"❓ <b>أسئلة جديدة</b>\n📍 {esc(spot.path)}\n\nلأي امتحان؟", kb(
-        *[btn(f"✍️ {row['name']} ({row['n']})", f"aq_quiz_{row['id']}", BLUE) for row in quizzes],
-        btn("➕ امتحان جديد", "aq_quiz_0", GREEN), back("admin_panel", "✖️ إلغاء")))
+        *[btn(f"✍️ {row['name']} ({row['n']})", f"aq_quiz_{row['id']}") for row in quizzes],
+        btn("➕ امتحان جديد", "aq_quiz_0"), back("admin_panel", "✖️ إلغاء")))
 
 
 @router.callback_query(AddQuestions.quiz, F.data.regexp(r"^aq_quiz_\d+$"), flags={"keep": True})
@@ -159,7 +159,7 @@ async def present(bot: Bot, user_id: int, state: FSMContext) -> None:
                 text += f"\n❓ {esc(clip(last['question_text'], 150))}\n✅ {esc(last['correct_answer'])}\n"
             text += "\nدز اللي بعده، أو اضغط «خلصت»."
             tools = [btn("✏️ عدّل آخر سؤال", f"qs_{last['id']}"), btn("🗑 احذفه", "aq_undo", RED)] if last else None
-        await board.put(bot, user_id, text, kb(btn("✅ خلصت", "aq_done", GREEN), tools))
+        await board.put(bot, user_id, text, kb(btn("✅ خلصت", "aq_done"), tools))
         return
     text, markup = card(data)
     await board.put(bot, user_id, text, markup, data["queue"][0]["photo"])
@@ -174,12 +174,12 @@ def card(data: dict) -> tuple[str, object]:
         return f"{head}❓ {esc(item['q'])}\n\n⚠️ {trouble}. اضغط «عدّله».", kb(tools, rest)
     if len(item["options"]) < 2:
         return (f"{head}❓ {esc(item['q'])}\n\n✍️ اكتب خياراته، كل واحد بسطر.\nأو إذا سؤال صح وخطأ، شنو الجواب؟",
-                kb([btn("✅ صح", f"aq_tf_{serial}_0", GREEN), btn("❌ خطأ", f"aq_tf_{serial}_1", RED)], tools, rest))
+                kb([btn("✅ صح", f"aq_tf_{serial}_0"), btn("❌ خطأ", f"aq_tf_{serial}_1")], tools, rest))
     text, rows = option_rows(item, f"aq_{serial}")
     ask_for = "👇 <b>شنو الجواب الصح؟</b>"
     ready = left > 1 and all(one["right"] is not None and not problem(one) for one in data["queue"])
     return (f"{head}❓ {esc(item['q'])}\n" + (f"\n{text}\n" if text else "") + f"\n{ask_for}",
-            kb(*rows, btn(f"✅ احفظ الكل مثل ما مأشّر ({left})", f"aq_all_{serial}", GREEN) if ready else None, tools, rest))
+            kb(*rows, btn(f"✅ احفظ الكل مثل ما مأشّر ({left})", f"aq_all_{serial}") if ready else None, tools, rest))
 
 
 async def fresh(call: CallbackQuery, state: FSMContext, serial: str) -> dict | None:
@@ -250,9 +250,9 @@ async def done(call: CallbackQuery, state: FSMContext) -> None:
     total = await db.value("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", data["quiz"])
     await show(call, f"🎉 <b>تمام!</b> انضافت {count(len(data['added']), 'question')}\n📍 {esc(spot.path)}\n"
                      f"✍️ {esc(name)}: {count(total, 'question')}، والطلاب يشوفونه من هسه.", kb(
-        btn("👀 جربه مثل الطالب", f"st_start_{data['quiz']}", GREEN),
-        [btn("✏️ غيّر اسم الامتحان", f"qz_name_{data['quiz']}"), btn("⚙️ الأسئلة", f"qz_list_{data['quiz']}_0", BLUE)],
-        btn("❓ أسئلة لمكان ثاني", "go_q", BLUE), back("admin_panel", "🛠 لوحة الإدارة")))
+        btn("👀 جربه مثل الطالب", f"st_start_{data['quiz']}"),
+        [btn("✏️ غيّر اسم الامتحان", f"qz_name_{data['quiz']}"), btn("⚙️ الأسئلة", f"qz_list_{data['quiz']}_0")],
+        btn("❓ أسئلة لمكان ثاني", "go_q"), back("admin_panel", "🛠 لوحة الإدارة")))
 
 
 # ---------------------------------------------------------------- الامتحان الموجود
@@ -278,8 +278,8 @@ async def quiz_screen(event, quiz_id: int) -> None:
     if not total:
         lines.append("<i>ما يطلع للطلاب لحد ما ينضاف سؤال.</i>")
     await show(event, "\n".join(lines), kb(
-        btn("➕ أضف أسئلة", f"aq_open_{quiz_id}", GREEN),
-        [btn("⚙️ الأسئلة", f"qz_list_{quiz_id}_0", BLUE), btn("👀 جربه", f"st_start_{quiz_id}", BLUE)] if total else None,
+        btn("➕ أضف أسئلة", f"aq_open_{quiz_id}"),
+        [btn("⚙️ الأسئلة", f"qz_list_{quiz_id}_0"), btn("👀 جربه", f"st_start_{quiz_id}")] if total else None,
         [btn("✏️ الاسم", f"qz_name_{quiz_id}"), btn("🗑 احذفه", f"qz_del_{quiz_id}", RED)],
         back(f"mg_{library.home_of(row)}")))
 
@@ -329,9 +329,9 @@ async def listing(call: CallbackQuery) -> None:
                      "اضغط على السؤال حتى تعدله.", kb(
         *[btn(f"{page * PAGE + n}. {'🖼 ' if row['photo'] else ''}{clip(row['question_text'], 45)}", f"qs_{row['id']}")
           for n, row in enumerate(rows, 1)],
-        [btn("➡️ قبلها", f"qz_list_{quiz_id}_{page - 1}", BLUE) if page else None,
-         btn("بعدها ⬅️", f"qz_list_{quiz_id}_{page + 1}", BLUE) if (page + 1) * PAGE < total else None],
-        btn("➕ أضف أسئلة", f"aq_open_{quiz_id}", GREEN), back(f"qz_{quiz_id}")))
+        [btn("➡️ قبلها", f"qz_list_{quiz_id}_{page - 1}") if page else None,
+         btn("بعدها ⬅️", f"qz_list_{quiz_id}_{page + 1}") if (page + 1) * PAGE < total else None],
+        btn("➕ أضف أسئلة", f"aq_open_{quiz_id}"), back(f"qz_{quiz_id}")))
 
 
 # ---------------------------------------------------------------- سؤال واحد: كلشي بي يتعدل
@@ -353,8 +353,8 @@ async def question_screen(event, question_id: int, note: str = "") -> None:
              note or "<i>اضغط على خيار حتى يصير هو الصح.</i>"]
     full = "\n".join(lines)
     await show(event, full, kb(
-        *rows, [btn("✏️ عدّل النص", f"qs_edit_{question_id}", BLUE), btn("💡 الشرح", f"qs_why_{question_id}", BLUE)],
-        [btn("🖼 غيّر الصورة" if row["photo"] else "🖼 أضف صورة", f"qs_photo_{question_id}", BLUE),
+        *rows, [btn("✏️ عدّل النص", f"qs_edit_{question_id}"), btn("💡 الشرح", f"qs_why_{question_id}")],
+        [btn("🖼 غيّر الصورة" if row["photo"] else "🖼 أضف صورة", f"qs_photo_{question_id}"),
          btn("🗑 احذفه", f"qs_del_{question_id}", RED)],
         back(f"qz_list_{row['quiz_id']}_{place // PAGE}", "🔙 كل الأسئلة")),
         photo=row["photo"] if len(full) <= CAPTION_LIMIT else None)

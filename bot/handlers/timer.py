@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import clock, points, study
 from bot.database import db
-from bot.ui import BLUE, GREEN, HOME, RED, ask, bar, btn, count, duration, kb, number_in, show, toast
+from bot.ui import HOME, RED, ask, bar, btn, count, duration, kb, number_in, show, toast
 
 router = Router()
 
@@ -28,15 +28,15 @@ async def screen(event, user_id: int) -> None:
         if today:
             text += f"\n\n📚 درست اليوم: <b>{duration(today)}</b>"
         await show(event, text, kb(
-            [btn(f"{icon} {work}+{rest}", f"timer_go_{work}_{rest}", GREEN)
+            [btn(f"{icon} {work}+{rest}", f"timer_go_{work}_{rest}")
              for icon, (work, rest) in zip("🍅📚🧘", study.PRESETS, strict=True)],
-            btn("✏️ وقت على كيفي", "timer_start_custom", BLUE), HOME))
+            btn("✏️ وقت على كيفي", "timer_start_custom"), HOME))
         return
     left = max(timer["ends_at"] - clock.epoch(), 0)
     total = timer["ends_at"] - timer["started_at"] if timer["phase"] == "study" else timer["rest_minutes"] * 60
     name = "📖 <b>وقت الدراسة</b>" if timer["phase"] == "study" else "☕ <b>وقت الريست</b>"
     await show(event, f"{name}\n\n{bar(total - left, total, 14)}\n⏳ باقي {count(left // 60 + 1, 'minute')}", kb(
-        btn("🔄 حدّث", "timer_menu", BLUE), btn("⏹ أوگف السشن", "timer_cancel", RED), HOME))
+        btn("🔄 حدّث", "timer_menu"), btn("⏹ أوگف السشن", "timer_cancel", RED), HOME))
 
 
 @router.callback_query(F.data == "timer_menu")
@@ -55,7 +55,7 @@ async def launch(event, bot: Bot, user_id: int, work: int, rest: int) -> None:
     await study.start(user_id, work, rest)
     plan = f"📖 دراسة: {count(work, 'minute')}" + (f"\n☕ ريست: {count(rest, 'minute')}" if rest else "")
     await show(event, f"🚀 <b>بدت السشن!</b>\n\n{plan}\n\nخلي التلفون بعيد وركّز. أنبهك أول ما يخلص الوقت.", kb(
-        btn("⏳ شگد باقي؟", "timer_menu", BLUE), HOME))
+        btn("⏳ شگد باقي؟", "timer_menu"), HOME))
     if clock.epoch() - ended <= 60:
         await points.celebrate(bot, user_id, "a38")
 
@@ -86,7 +86,7 @@ async def cancel(call: CallbackQuery, bot: Bot, user) -> None:
         return
     text = f"⏹ <b>وگفت السشن</b>\n\nانحسبتلك {count(minutes, 'minute')} دراسة."
     await show(call, text + (f"\n⭐ +{count(gained, 'point')}" if gained else ""),
-               kb(btn("⏱ سشن جديدة", "timer_menu", BLUE), HOME))
+               kb(btn("⏱ سشن جديدة", "timer_menu"), HOME))
     await points.celebrate(bot, user["user_id"])
 
 

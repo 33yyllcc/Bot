@@ -11,8 +11,6 @@ from aiogram.types import CallbackQuery, Message
 from bot import clock, groups, people, points
 from bot.database import db
 from bot.ui import (
-    BLUE,
-    GREEN,
     HOME,
     RED,
     age_on,
@@ -48,8 +46,7 @@ class Buddy(StatesGroup):
 async def share_button(bot: Bot, user_id: int):
     me = await bot.me()
     url = f"https://t.me/{me.username}?start=b_{await people.invite_code(user_id)}"
-    return link("📤 دز دعوة لصديقك", f"https://t.me/share/url?url={quote(url)}&text={quote('تعال ندرس سوا ببيت السادس 📚')}",
-                GREEN)
+    return link("📤 دز دعوة لصديقك", f"https://t.me/share/url?url={quote(url)}&text={quote('تعال ندرس سوا ببيت السادس 📚')}")
 
 
 @router.callback_query(F.data == "partner_menu")
@@ -60,8 +57,8 @@ async def partners(call: CallbackQuery, user) -> None:
     text = ("🤝 <b>الدراسة ويه الربع أحلى</b>\n\n"
             f"🧑‍🤝‍🧑 شريكك: <b>{esc(short_name(buddy['full_name'])) if buddy else 'ماكو بعد'}</b>\n"
             f"👥 مجموعتك: <b>{esc(group['name']) if group else 'ماكو بعد'}</b>")
-    await show(call, text, kb([btn("🧑‍🤝‍🧑 الشريك", "buddy_menu", BLUE), btn("👥 المجموعة", "group_menu", BLUE)],
-                              btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN), HOME))
+    await show(call, text, kb([btn("🧑‍🤝‍🧑 الشريك", "buddy_menu"), btn("👥 المجموعة", "group_menu")],
+                              btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"), HOME))
 
 
 @router.callback_query(F.data == "buddy_menu")
@@ -92,11 +89,11 @@ async def screen(event, bot: Bot, user_id: int) -> None:
     if not buddy:
         await show(event, "🧑‍🤝‍🧑 <b>الشريك الدراسي</b>\n\nشريك واحد تتابعون بعض: ستريكه، دراسته، ونقاطه.\n"
                           "دز الدعوة لصديقك، أو ابحث عنه إذا هو مسجل بالبوت.",
-                   kb(await share_button(bot, user_id), btn("🔎 أبحث باليوزر أو الآيدي", "buddy_add", BLUE),
+                   kb(await share_button(bot, user_id), btn("🔎 أبحث باليوزر أو الآيدي", "buddy_add"),
                       back("partner_menu")))
         return
     await show(event, await card(buddy, "🤝 شريكك"), kb(
-        btn("📣 شجّعه", "buddy_cheer", GREEN),
+        btn("📣 شجّعه", "buddy_cheer"),
         [btn("🔄 غيّر الشريك", "buddy_add"), btn("💔 فك الشراكة", "buddy_remove", RED)], back("partner_menu")))
 
 
@@ -121,7 +118,7 @@ async def got_target(message: Message, state: FSMContext, bot: Bot, user) -> Non
     delivered = await notify(bot, target["user_id"],
                              f"🤝 <b>طلب شراكة</b>\n\n<b>{esc(short_name(user['full_name']))}</b> يريد يصير شريكك "
                              "الدراسي، وتشوفون تقدم بعض.\n" + await _warning(target["user_id"]),
-                             kb([btn("✅ موافق", f"br_y_{request_id}", GREEN), btn("✖️ لا", f"br_n_{request_id}", RED)]))
+                             kb([btn("✅ موافق", f"br_y_{request_id}"), btn("✖️ لا", f"br_n_{request_id}", RED)]))
     await message.answer("✅ انرسل الطلب. أخبرك أول ما يجاوب." if delivered else "⚠️ ما وصله الطلب، يمكن حاظر البوت.",
                          reply_markup=kb(back("buddy_menu")))
 
@@ -135,7 +132,7 @@ async def _warning(user_id: int) -> str:
 async def _tell_old(bot: Bot, old: list[int]) -> None:
     for user_id in old:
         await notify(bot, user_id, "💔 شريكك الدراسي صار ويه شخص ثاني. دورلك شريك جديد؟",
-                     kb(btn("🤝 شريك جديد", "buddy_menu", BLUE)))
+                     kb(btn("🤝 شريك جديد", "buddy_menu")))
 
 
 @router.callback_query(F.data.regexp(r"^br_[yn]_\d+$"))
@@ -153,9 +150,9 @@ async def respond(call: CallbackQuery, bot: Bot, user) -> None:
 
 
 async def _paired(event, bot: Bot, user, other_id: int, old: list[int]) -> None:
-    await show(event, "🎉 <b>صرتوا شركاء!</b> يلا نشوف منو يسبق.", kb(btn("🤝 شوف شريكك", "buddy_menu", BLUE), HOME))
+    await show(event, "🎉 <b>صرتوا شركاء!</b> يلا نشوف منو يسبق.", kb(btn("🤝 شوف شريكك", "buddy_menu"), HOME))
     await notify(bot, other_id, f"🎉 <b>{esc(short_name(user['full_name']))}</b> صار شريكك الدراسي!",
-                 kb(btn("🤝 شوف شريكك", "buddy_menu", BLUE)), effect="party")
+                 kb(btn("🤝 شوف شريكك", "buddy_menu")), effect="party")
     await _tell_old(bot, old)
     await points.celebrate(bot, user["user_id"])
     await points.celebrate(bot, other_id)
@@ -171,21 +168,21 @@ async def cheer(call: CallbackQuery, bot: Bot, user) -> None:
         return
     await notify(bot, user["study_buddy_id"],
                  f"📣 <b>{esc(short_name(user['full_name']))}</b> يگولك: يلا، ما بقى شي! 💪",
-                 kb(btn("⏱ أبدي سشن", "timer_menu", GREEN)))
+                 kb(btn("⏱ أبدي سشن", "timer_menu")))
     await toast(call, "📣 وصله تشجيعك!")
 
 
 @router.callback_query(F.data == "buddy_remove")
 async def remove_check(call: CallbackQuery) -> None:
     await show(call, "💔 <b>تفك الشراكة؟</b>",
-               kb([btn("⬅️ لا", "buddy_menu", BLUE), btn("إي، فكها", "buddy_remove_yes", RED)]))
+               kb([btn("⬅️ لا", "buddy_menu"), btn("إي، فكها", "buddy_remove_yes", RED)]))
 
 
 @router.callback_query(F.data == "buddy_remove_yes")
 async def remove(call: CallbackQuery, bot: Bot, user) -> None:
     buddy = await groups.unpair(user["user_id"])
     if buddy:
-        await notify(bot, buddy, "💔 شريكك الدراسي فك الشراكة.", kb(btn("🤝 شريك جديد", "buddy_menu", BLUE)))
+        await notify(bot, buddy, "💔 شريكك الدراسي فك الشراكة.", kb(btn("🤝 شريك جديد", "buddy_menu")))
     await screen(call, bot, user["user_id"])
 
 
@@ -199,7 +196,7 @@ async def open_invite(bot: Bot, user_id: int, code: str) -> None:
         return
     await notify(bot, user_id, f"🤝 <b>{esc(short_name(host['full_name']))}</b> داعيك تصيرون شركاء دراسة."
                  + await _warning(user_id),
-                 kb([btn("✅ موافق", f"bi_{code}", GREEN), btn("✖️ لا", "home", RED)]))
+                 kb([btn("✅ موافق", f"bi_{code}"), btn("✖️ لا", "home", RED)]))
 
 
 @router.callback_query(F.data.regexp(r"^bi_[A-Z0-9]{8}$"))

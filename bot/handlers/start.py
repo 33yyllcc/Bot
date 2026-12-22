@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import clock, invites, membership, people, points, screens
 from bot.database import db
-from bot.ui import GREEN, SHAKE, age_on, btn, date_in, esc, kb, person_name, react, short_name, show, toast
+from bot.ui import SHAKE, age_on, btn, date_in, esc, kb, person_name, react, short_name, show, toast
 
 router = Router()
 
@@ -116,7 +116,7 @@ async def got_birth(message: Message, state: FSMContext) -> None:
         f"🏆 <b>آخر سؤال</b> (3 من 3)\n\nتريد اسمك يطلع بلوحة الأوائل إذا نافست؟\n"
         f"راح يبين للطلاب: <b>{esc(name)}</b> بس، بدون حسابك ولا مواليدك.\n"
         "<i>تگدر تغيرها أي وقت من الإعدادات.</i>",
-        reply_markup=kb([btn("✅ إي، بيّنه", "reg_show_1", GREEN), btn("🙈 لا، اخفيه", "reg_show_0")]))
+        reply_markup=kb([btn("✅ إي، بيّنه", "reg_show_1"), btn("🙈 لا، اخفيه", "reg_show_0")]))
 
 
 @router.callback_query(Register.board, F.data.startswith("reg_show_"), flags={"keep": True})

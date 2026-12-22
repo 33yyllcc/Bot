@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery
 from bot import clock, invites, library, paused, people, points
 from bot.database import db
 from bot.handlers.invite import close_dare
-from bot.ui import BLUE, GREEN, HOME, LINE, RED, back, bar, btn, chunks, count, esc, kb, link, show, toast
+from bot.ui import BLUE, HOME, LINE, RED, back, bar, btn, chunks, count, esc, fixed, kb, link, show, toast
 
 router = Router()
 
@@ -33,7 +33,7 @@ async def intro(call: CallbackQuery, user) -> None:
     exam = await paused.waiting(user["user_id"])
     if exam and exam["quiz_id"] == quiz["id"]:
         await show(call, f"✍️ <b>{esc(quiz['name'])}</b>\n\nعندك هالامتحان بعده ما خلص. تكمل من وين وصلت؟",
-                   kb(btn("▶️ أكمّل", "exam_resume", GREEN), btn("🔄 من البداية (تدريب)", f"exam_go_{quiz['id']}"),
+                   kb(btn("▶️ أكمّل", "exam_resume"), btn("🔄 من البداية (تدريب)", f"exam_go_{quiz['id']}"),
                       back(f"pl_{library.home_of(quiz)}")))
         return
     best = await db.one(
@@ -45,7 +45,7 @@ async def intro(call: CallbackQuery, user) -> None:
                   "", "<i>هاي إعادة: للتدريب، بدون نقاط.</i>"]
     else:
         lines += ["", "<i>المحاولة الأولى هي اللي تنحسب بالنقاط، فركّز.</i>"]
-    await show(call, "\n".join(lines), kb(btn("🚀 يلا نبدي", f"exam_go_{quiz['id']}", GREEN),
+    await show(call, "\n".join(lines), kb(btn("🚀 يلا نبدي", f"exam_go_{quiz['id']}"),
                                           back(f"pl_{library.home_of(quiz)}")))
 
 
@@ -111,12 +111,12 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
     sid, n = data["sid"], data["n"]
     text, short = head(data) + f"\n\n{esc(data['text'])}", all(len(option) <= SHORT for option in options)
     if short:
-        cells = [btn(option, f"xa_{sid}_{n}_{i}", BLUE) for i, option in enumerate(options)]
+        cells = [fixed(btn(option, f"xa_{sid}_{n}_{i}"), BLUE) for i, option in enumerate(options)]
         rows = [cells[i:i + 2] for i in range(0, len(cells), 2)]
     else:
         text += "\n\n" + "\n".join(f"<b>{LETTERS[i]})</b> {esc(option)}" for i, option in enumerate(options))
-        rows = [[btn(LETTERS[i], f"xa_{sid}_{n}_{i}", BLUE) for i in range(len(options))]]
-    await show(call, text, kb(*rows, btn("✖️ إنهاء الامتحان", f"xq_{sid}")), photo=data["photo"])
+        rows = [[fixed(btn(LETTERS[i], f"xa_{sid}_{n}_{i}"), BLUE) for i in range(len(options))]]
+    await show(call, text, kb(*rows, btn("✖️ إنهاء الامتحان", f"xq_{sid}", RED)), photo=data["photo"])
 
 
 def head(data: dict) -> str:
@@ -170,7 +170,7 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
     await state.set_data(data)
     last = data["n"] + 1 >= len(data["ids"])
     await show(call, f"{head(data)}\n\n{esc(data['text'])}\n\n{LINE}\n{result}",
-               kb(btn("🏁 شوف نتيجتك" if last else "التالي ⬅️", f"xn_{sid}_{n}", BLUE)), stay=True)
+               kb(btn("🏁 شوف نتيجتك" if last else "التالي ⬅️", f"xn_{sid}_{n}")), stay=True)
 
 
 @router.callback_query(Exam.active, F.data.regexp(r"^xn_\w{4}_\d+$"), flags={"keep": True})
@@ -189,7 +189,7 @@ async def leave_check(call: CallbackQuery, state: FSMContext) -> None:
     if data:
         note = "درجتك تنحسب من اللي جاوبته لحد هسه، وما ترجع تكون «أول محاولة»." if data["first"] else ""
         await show(call, f"✖️ <b>تنهي الامتحان؟</b>\n\n{note}",
-                   kb([btn("⬅️ لا، أكمل", f"xc_{data['sid']}", BLUE), btn("إي، أنهي", f"xz_{data['sid']}", RED)]))
+                   kb([btn("⬅️ لا، أكمل", f"xc_{data['sid']}"), btn("إي، أنهي", f"xz_{data['sid']}", RED)]))
 
 
 @router.callback_query(Exam.active, F.data.regexp(r"^xc_\w{4}$"), flags={"keep": True})
@@ -249,9 +249,9 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
             lines.append(line)
         url = await invites.link(bot, call.from_user.id, "q", data["quiz"])
         dare = link("⚔️ تحدَّ صديقك بهالامتحان", invites.share(
-            url, f"جبت {score} من {total} بـ«{data['name']}» ببيت السادس. تگدر تغلبني؟ 😏"), GREEN)
+            url, f"جبت {score} من {total} بـ«{data['name']}» ببيت السادس. تگدر تغلبني؟ 😏"))
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
-    markup = kb(dare, [btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), btn("✍️ الامتحانات", "exams_menu", BLUE)], HOME)
+    markup = kb(dare, [btn("🔄 أعيده", f"st_start_{data['quiz']}"), btn("✍️ الامتحانات", "exams_menu")], HOME)
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
     body = "\n".join(lines)
     if review:

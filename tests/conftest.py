@@ -24,6 +24,7 @@ from bot.database import db
 from bot.handlers import board
 from bot.handlers.admin.intake import Board
 from bot.middlewares import Pace
+from bot.ui import Painted
 
 FOUNDER = 1
 TAGS = {"b", "i", "u", "s", "code", "pre", "a", "blockquote", "tg-spoiler"}
@@ -46,6 +47,16 @@ def html_problem(text: str) -> str | None:
 
 
 EFFECT_IDS = {name: list(ids) for name, ids in ui.EFFECTS.items()}
+
+
+def colours_of(markup) -> None:
+    """قاعدة الألوان على كل كيبورد يطلع من البوت: زرين أو أكثر بصف = أزرق، زر وحده = أخضر، والأحمر للحذف والإنهاء."""
+    for row in markup.inline_keyboard if markup else []:
+        for button in row:
+            if isinstance(button, Painted):  # لون إله معنى: اختاره المالك، أو خيارات سؤال
+                continue
+            allowed = ("primary", "danger") if len(row) > 1 else ("success", "danger")
+            assert button.style in allowed, f"لون غلط ({button.style}) على «{button.text}» بصف بيه {len(row)}"
 
 
 class FakeTelegram(BaseSession):
@@ -89,6 +100,7 @@ class FakeTelegram(BaseSession):
         if text and mode is not None and (problem := html_problem(text)):
             refuse(problem)
         markup = getattr(method, "reply_markup", None)
+        colours_of(markup)
         for button in itertools.chain(*(markup.inline_keyboard if markup else [])):
             if button.url is not None and not re.match(r"^https?://[\w.-]+\.[a-z]{2,}", button.url, re.I):
                 refuse("BUTTON_URL_INVALID")

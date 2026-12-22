@@ -9,7 +9,7 @@ from bot import broadcaster, clock, library, people
 from bot.database import db
 from bot.handlers.admin.intake import board, option_rows, pack, read
 from bot.reader import FALSE, TRUE, BadFile, problem, read_options
-from bot.ui import GREEN, RED, ask, back, btn, clip, count, esc, kb, show
+from bot.ui import ask, back, btn, clip, count, esc, kb, show
 
 router = Router()
 
@@ -65,7 +65,7 @@ async def preview(bot: Bot, user_id: int, state: FSMContext) -> None:
     question = f"⭐ <b>تحدي اليوم</b>\n\n❓ {esc(item['q'])}\n\n"
     if len(item["options"]) < 2:
         await board.put(bot, user_id, question + "✍️ اكتب خياراته، كل واحد بسطر.\nأو إذا سؤال صح وخطأ، شنو الجواب؟", kb(
-            [btn("✅ صح", "dq_tf_0", GREEN), btn("❌ خطأ", "dq_tf_1", RED)], back("admin_panel", "✖️ إلغاء")), item["photo"])
+            [btn("✅ صح", "dq_tf_0"), btn("❌ خطأ", "dq_tf_1")], back("admin_panel", "✖️ إلغاء")), item["photo"])
         return
     text, rows = option_rows(item, "dq_right")
     question += f"{text}\n\n" if text else ""
@@ -76,7 +76,7 @@ async def preview(bot: Bot, user_id: int, state: FSMContext) -> None:
     total = await broadcaster.audience("daily")
     await board.put(bot, user_id, question
                     + f"يوصل لـ <b>{count(total, 'student')}</b>، والصح عليه {count(POINTS, 'point')}.", kb(
-                        *rows, btn("⭐ انشره هسه", "daily_publish", GREEN), back("admin_panel", "✖️ إلغاء")), item["photo"])
+                        *rows, btn("⭐ انشره هسه", "daily_publish"), back("admin_panel", "✖️ إلغاء")), item["photo"])
 
 
 @router.callback_query(Daily.question, F.data.regexp(r"^dq_(right|tf)_\d$"), flags={"keep": True})

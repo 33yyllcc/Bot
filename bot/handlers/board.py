@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery
 
 from bot import clock, groups, invites, points
 from bot.database import db
-from bot.ui import BLUE, GREEN, HOME, btn, count, esc, kb, short_name, show
+from bot.ui import HOME, btn, count, esc, kb, short_name, show
 
 router = Router()
 
@@ -102,8 +102,8 @@ async def board(call: CallbackQuery, user) -> None:
         lines.append("المراكز كلها فارغة. تكون أول واحد؟")
     lines += ["", await my_place(kind, user)]
     tabs = [("all", "الكل"), ("week", "الأسبوع"), ("groups", "المجموعات"), ("invites", "الداعين")]
-    cells = [btn(f"• {name} •" if key == kind else name, "leaderboard" + ("" if key == "all" else f"_{key}"),
-                 BLUE if key == kind else None) for key, name in tabs]
-    action = (btn("🎁 ادعُ ربعك", "invite_menu", GREEN) if kind == "invites"
-              else btn("🤝 مجموعتي", "group_menu", GREEN) if kind == "groups" else btn("📝 أجمع نقاط", "exams_menu", GREEN))
+    cells = [btn(f"• {name} •" if key == kind else name, "leaderboard" + ("" if key == "all" else f"_{key}"))
+             for key, name in tabs]
+    action = (btn("🎁 ادعُ ربعك", "invite_menu") if kind == "invites"
+              else btn("🤝 مجموعتي", "group_menu") if kind == "groups" else btn("📝 أجمع نقاط", "exams_menu"))
     await show(call, "\n".join(lines), kb(cells[:2], cells[2:], action, HOME))

@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import library
 from bot.handlers.admin import lectures, questions
-from bot.ui import BLUE, GREEN, ask, back, btn, esc, kb, show
+from bot.ui import ask, back, btn, esc, kb, show
 
 router = Router()
 
@@ -35,23 +35,23 @@ def pairs(cells: list) -> list:
 
 
 def stream_rows(prefix: str) -> list:
-    return [btn(f"⚡ سوّي مواد السادس {name}", f"{prefix}_{key}", GREEN) for key, (name, _) in library.STREAMS.items()]
+    return [btn(f"⚡ سوّي مواد السادس {name}", f"{prefix}_{key}") for key, (name, _) in library.STREAMS.items()]
 
 
 def chapter_rows(prefix: str) -> list:
-    return [btn(f"⚡ {total}", f"{prefix}_{total}", GREEN) for total in (4, 6, 8, 10)]
+    return [btn(f"⚡ {total}", f"{prefix}_{total}") for total in (4, 6, 8, 10)]
 
 
 async def level(event, state: FSMContext, user_id: int, code: str) -> None:
     job = (await state.get_data())["job"]
     rows = await library.children(code)
-    cells = [btn(f"{'📘' if not code else '📑' if code[0] == 's' else '📌'} {row['name']}", f"w_go_{row['code']}", BLUE)
+    cells = [btn(f"{'📘' if not code else '📑' if code[0] == 's' else '📌'} {row['name']}", f"w_go_{row['code']}")
              for row in rows]
     if not code:
         last = await library.last_place(user_id)
         text = f"{JOBS[job]}\n\n" + ("وين نحطها؟" if rows else "أول شي نسوي المواد. بضغطة وحدة 👇")
         await show(event, text, kb(
-            btn(f"📍 نفس المكان: {last.path}", f"w_here_{last.code}", GREEN) if last else None,
+            btn(f"📍 نفس المكان: {last.path}", f"w_here_{last.code}") if last else None,
             *pairs(cells), *([] if rows else stream_rows("w_stream")),
             btn("➕ مادة ثانية" if rows else "➕ أكتب اسم المادة", "w_new_0"), back("admin_panel", "✖️ إلغاء")))
         return
@@ -64,7 +64,7 @@ async def level(event, state: FSMContext, user_id: int, code: str) -> None:
     text += "بأي فصل؟" if rows else "كم فصل بالمادة؟ أسويها كلها بضغطة 👇" if code[0] == "s" else "وين بالضبط؟"
     await show(event, text, kb(
         *pairs(cells), chapter_rows(f"w_chapters_{code}") if code[0] == "s" and not rows else None,
-        btn(whole, f"w_here_{code}", BLUE), btn("➕ فصل جديد" if code[0] == "s" else "➕ موضوع جديد", f"w_new_{code}"),
+        btn(whole, f"w_here_{code}"), btn("➕ فصل جديد" if code[0] == "s" else "➕ موضوع جديد", f"w_new_{code}"),
         [back(f"w_go_{spot.parent}" if spot.parent else "w_root"), back("admin_panel", "✖️ إلغاء")]))
 
 

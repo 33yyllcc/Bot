@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import people, points
 from bot.database import db
 from bot.handlers.start import BAD_DATE, BAD_NAME, birth_date
-from bot.ui import BLUE, FIRE, HOME, RED, ask, back, btn, clip, kb, person_name, react, show, toast
+from bot.ui import FIRE, HOME, RED, ask, back, btn, clip, kb, person_name, react, show, toast
 
 router = Router()
 
@@ -35,8 +35,8 @@ async def screen(event, user_id: int) -> None:
         btn(f"🔔 التنبيهات: {state('daily_alerts')}", "tog_alert"),
         btn(f"😠 وضع الرزالة: {state('tough_mode')}", "tog_tough"),
         btn(f"🏆 ظهوري بالأوائل: {state('show_in_leaderboard')}", "tog_lead"),
-        [btn("✏️ الاسم", "set_edit_name", BLUE), btn("🎂 المواليد", "set_edit_dob", BLUE)],
-        btn("🎯 كلية أحلامي", "set_edit_dream", BLUE), btn("🗑 احذف حسابي", "forget_me", RED), HOME))
+        [btn("✏️ الاسم", "set_edit_name"), btn("🎂 المواليد", "set_edit_dob")],
+        btn("🎯 كلية أحلامي", "set_edit_dream"), btn("🗑 احذف حسابي", "forget_me", RED), HOME))
 
 
 @router.callback_query(F.data == "settings_menu")

@@ -14,7 +14,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 
 from bot import clock
 from bot.database import db
-from bot.ui import BLUE, RED, back, bar, btn, count, deliver, duration, esc, kb, link, notify, with_effect
+from bot.ui import RED, back, bar, btn, count, deliver, duration, esc, kb, link, notify, with_effect
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ async def send_paced(bot: Bot, user_ids: list[int], make, kept: list | None = No
 
 def daily_message(question) -> tuple[str, object]:
     return (f"⭐ <b>تحدي اليوم</b>\n\n{esc(question['q_text'])}",
-            kb(btn("🚀 جاوب هسه", f"solve_daily_{question['id']}", BLUE)))
+            kb(btn("🚀 جاوب هسه", f"solve_daily_{question['id']}")))
 
 
 async def audience(kind: str) -> int:
@@ -86,7 +86,7 @@ def sender(bot: Bot, kind: str, by_id: int, options: dict):
         return lambda user_id: with_effect(effect, lambda fx: bot.forward_message(
             user_id, by_id, ids[0], disable_notification=quiet, message_effect_id=fx))
     button = options.get("button")
-    markup = kb(link(button["text"], button["url"], BLUE)) if button else None
+    markup = kb(link(button["text"], button["url"])) if button else None
     return lambda user_id: with_effect(effect, lambda fx: bot.copy_message(
         user_id, by_id, ids[0], reply_markup=markup, disable_notification=quiet, message_effect_id=fx))
 

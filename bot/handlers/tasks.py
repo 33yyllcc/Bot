@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import GREEN, HOME, WRITE, ask, bar, btn, clip, count, kb, react, show, toast
+from bot.ui import HOME, WRITE, ask, bar, btn, clip, count, kb, react, show, toast
 
 router = Router()
 
@@ -32,7 +32,7 @@ async def screen(event, user_id: int, effect: str | None = None) -> None:
     await show(event, text, kb(
         *[btn(f"{'✅' if row['is_completed'] else '⬜️'} {clip(row['task_text'], 45)}", f"todo_done_{row['id']}")
           for row in rows],
-        btn("➕ مهمة جديدة", "add_todo_task", GREEN),
+        btn("➕ مهمة جديدة", "add_todo_task"),
         btn("🧹 شيل المكتملة", "todo_clear_done") if done else None, HOME), effect=effect)
 
 

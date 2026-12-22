@@ -24,6 +24,7 @@ from bot.ui import (
     clip,
     date_in,
     esc,
+    fixed,
     kb,
     show,
     toast,
@@ -61,10 +62,10 @@ class Setup(StatesGroup):
 async def menu(call: CallbackQuery) -> None:
     channels = await db.value("SELECT COUNT(*) FROM channels WHERE COALESCE(goal, 0) = 0")
     await show(call, "⚙️ <b>إعدادات البوت</b>", kb(
-        [btn("👋 الترحيب", "text_welcome", BLUE), btn("🏠 القائمة", "text_main", BLUE)],
-        [btn(f"📢 القنوات ({channels})", "set_channels", BLUE), btn("🔒 كليشة الاشتراك", "text_sub", BLUE)],
-        btn("ℹ️ قسم «عن البوت»", "set_about_us", BLUE),
-        [btn("📅 يوم الوزاري", "date_exam", BLUE), btn("🎓 يوم النتائج", "date_results", BLUE)],
+        [btn("👋 الترحيب", "text_welcome"), btn("🏠 القائمة", "text_main")],
+        [btn(f"📢 القنوات ({channels})", "set_channels"), btn("🔒 كليشة الاشتراك", "text_sub")],
+        btn("ℹ️ قسم «عن البوت»", "set_about_us"),
+        [btn("📅 يوم الوزاري", "date_exam"), btn("🎓 يوم النتائج", "date_results")],
         back("owner_panel")))
 
 
@@ -190,7 +191,7 @@ async def channels(call: CallbackQuery, bot: Bot) -> None:
     await show(call, "\n".join(lines), kb(
         *[btn(f"{'📢' if state['ok'] else '⚠️'} {state['row']['title'] or state['row']['channel_id']}", f"ch_open_{index}")
           for index, state in enumerate(states)],
-        [btn("➕ أضف قناة", "add_channel", GREEN), btn("🔄 افحص من جديد", "set_channels", BLUE) if states else None],
+        [btn("➕ أضف قناة", "add_channel"), btn("🔄 افحص من جديد", "set_channels") if states else None],
         back("settings_main")))
 
 
@@ -207,7 +208,7 @@ async def channel_screen(call: CallbackQuery, bot: Bot) -> None:
         return
     index = call.data.rsplit("_", 1)[1]
     await show(call, f"📢 <b>{esc(row['title'] or row['channel_id'])}</b>\n<code>{esc(row['channel_id'])}</code>\n"
-                     f"{esc(row['url'])}", kb([btn("✏️ اسم الزر", f"ch_title_{index}", BLUE),
+                     f"{esc(row['url'])}", kb([btn("✏️ اسم الزر", f"ch_title_{index}"),
                                               btn("🗑 احذفها", f"ch_del_{index}", RED)], back("set_channels")))
 
 
@@ -340,12 +341,12 @@ async def about(call: CallbackQuery) -> None:
     links = store.get("about_url_buttons", [])
     color = store.get("about_color")
     await show(call, "ℹ️ <b>قسم «عن البوت»</b>\n\nصفحات تنفتح داخل البوت، وأزرار روابط. اضغط على أي واحد حتى تحذفه.", kb(
-        btn("✏️ النبذة", "text_about", BLUE),
+        btn("✏️ النبذة", "text_about"),
         *[btn(f"🗑 صفحة: {page['btn_title']}", f"abt_del_{page['id']}", RED) for page in pages],
         *[btn(f"🗑 رابط: {item['title']}", f"abt_unlink_{index}", RED) for index, item in enumerate(links)],
-        [btn("➕ صفحة", "abt_add_page", GREEN), btn("➕ رابط", "add_about_url", GREEN)],
-        [btn(("● " if color == value else "") + name, f"ab_color_{value or 'default'}", value)
-         for name, value in (("أزرق", BLUE), ("أخضر", GREEN), ("أحمر", RED), ("عادي", None))],
+        [btn("➕ صفحة", "abt_add_page"), btn("➕ رابط", "add_about_url")],
+        [fixed(btn(("● " if color == value else "") + name, f"ab_color_{value or 'default'}"), value)
+         for name, value in (("أزرق", BLUE), ("أخضر", GREEN), ("أحمر", RED), ("حسب الترتيب", None))],
         back("settings_main")))
 
 

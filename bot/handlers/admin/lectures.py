@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import library
 from bot.handlers.admin.intake import board, pack, title_of
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, count, esc, kb, show, toast
+from bot.ui import RED, ask, back, btn, count, esc, kb, show, toast
 
 router = Router()
 
@@ -67,12 +67,12 @@ async def report(bot: Bot, user_id: int, state: FSMContext) -> None:
     spot, rows = await library.place(data["place"]), {row["id"]: row for row in await library.lectures(data["place"])}
     mine = [rows[one] for one in data["ids"] if one in rows]
     if not mine:
-        await board.put(bot, user_id, f"📚 <b>دز المحاضرات</b>\n📍 {esc(spot.path)}", kb(btn("✅ خلصت", "lc_done", GREEN)))
+        await board.put(bot, user_id, f"📚 <b>دز المحاضرات</b>\n📍 {esc(spot.path)}", kb(btn("✅ خلصت", "lc_done")))
         return
     lines = [f"{row['icon']} {esc(row['title'])}" + (f" ({row['n']} ملفات)" if row["n"] > 1 else "") for row in mine[-15:]]
     await board.put(bot, user_id, f"✅ <b>انحفظت</b>\n📍 {esc(spot.path)}\n\n" + "\n".join(lines)
                     + "\n\nدز غيرها، أو اضغط «خلصت».", kb(
-        btn("✅ خلصت", "lc_done", GREEN), btn("🧩 خليهن محاضرة وحدة", "lc_merge", BLUE) if len(mine) > 1 else None,
+        btn("✅ خلصت", "lc_done"), btn("🧩 خليهن محاضرة وحدة", "lc_merge") if len(mine) > 1 else None,
         [btn("✏️ غيّر الاسم" if len(mine) == 1 else "✏️ اسم الأخيرة", f"lc_name_{mine[-1]['id']}"),
          btn("🗑 احذف الأخيرة", "lc_undo", RED)]))
 
@@ -124,8 +124,8 @@ async def done(call: CallbackQuery, state: FSMContext) -> None:
     spot = await library.place(data["place"])
     note = f"✅ <b>تمام!</b> انضافت {count(len(data['ids']), 'lecture')}" if data["ids"] else "ما انضاف شي"
     await show(call, f"{note}\n📍 {esc(spot.path)}", kb(
-        btn("❓ أضف أسئلة لنفس المكان", f"mg_q_{spot.code}", GREEN),
-        [btn("📚 محاضرات لمكان ثاني", "go_lec", BLUE), btn("👀 شوف المكان", f"mg_{spot.code}", BLUE)],
+        btn("❓ أضف أسئلة لنفس المكان", f"mg_q_{spot.code}"),
+        [btn("📚 محاضرات لمكان ثاني", "go_lec"), btn("👀 شوف المكان", f"mg_{spot.code}")],
         back("admin_panel", "🛠 لوحة الإدارة")))
 
 
@@ -144,7 +144,7 @@ async def screen(event, lecture_id: int) -> None:
     files = await library.lecture_files(lecture_id)
     kinds = " ".join(library.ICONS.get(file["msg_type"], "📎") for file in files[:20])
     await show(event, f"📚 <b>{esc(row['title'])}</b>\n\n{kinds}", kb(
-        btn("👀 شوفها مثل الطالب", f"lec_{lecture_id}", BLUE),
+        btn("👀 شوفها مثل الطالب", f"lec_{lecture_id}"),
         [btn("✏️ الاسم", f"lm_name_{lecture_id}"), btn("🗑 احذفها", f"lm_del_{lecture_id}", RED)],
         back(f"mg_{library.home_of(row)}")))
 

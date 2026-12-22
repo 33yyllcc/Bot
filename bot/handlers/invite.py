@@ -5,7 +5,7 @@ from aiogram.types import CallbackQuery
 
 from bot import invites, people
 from bot.database import db
-from bot.ui import BLUE, GREEN, HOME, bar, btn, count, esc, kb, link, notify, short_name, show
+from bot.ui import HOME, bar, btn, count, esc, kb, link, notify, short_name, show
 
 router = Router()
 
@@ -28,8 +28,8 @@ async def menu(call: CallbackQuery, bot: Bot, user) -> None:
         lines.append("👑 أخذت كل هدايا الدعوات. إنت صانع جيل!")
     lines += ["", "🔗 رابطك (اضغط عليه ينسخ):", f"<code>{url}</code>"]
     await show(call, "\n".join(lines), kb(
-        link("📤 دز الدعوة لربعك", invites.share(url, invites.INVITE_TEXT), GREEN),
-        [btn("🏆 أكثر الداعين", "leaderboard_invites", BLUE), btn("🤝 ربعي", "partner_menu", BLUE)], HOME))
+        link("📤 دز الدعوة لربعك", invites.share(url, invites.INVITE_TEXT)),
+        [btn("🏆 أكثر الداعين", "leaderboard_invites"), btn("🤝 ربعي", "partner_menu")], HOME))
 
 
 def dare_key(quiz_id: int) -> str:
@@ -57,7 +57,7 @@ async def open_dare(bot: Bot, user_id: int, code: str) -> None:
     name = esc(short_name(host["full_name"]))
     result = f"هو جاب <b>{score['score']} من {score['total']}</b>. تگدر تغلبه؟" if score else "منو يجيب أعلى؟"
     await notify(bot, user_id, f"⚔️ <b>{name} يتحداك!</b>\n\n✍️ {esc(quiz['name'])}\n{result}",
-                 kb(btn("🚀 أقبل التحدي", f"st_start_{quiz['id']}", GREEN), HOME))
+                 kb(btn("🚀 أقبل التحدي", f"st_start_{quiz['id']}"), HOME))
 
 
 async def close_dare(bot: Bot, user, quiz, score: int, total: int) -> str | None:
@@ -76,7 +76,7 @@ async def close_dare(bot: Bot, user, quiz, score: int, total: int) -> str | None
     back = "تعادلتوا 🤝" if mine == other else "وغلبك 😅 ردها عليه!" if mine > other else "وإنت الفايز 🏆"
     await notify(bot, host_id, f"⚔️ <b>{me}</b> قبل تحديك بـ «{esc(quiz['name'])}»\n\n"
                                f"هو: <b>{score} من {total}</b>   إنت: <b>{theirs['score']} من {theirs['total']}</b>\n{back}",
-                 kb(btn("🔄 أعيد الامتحان", f"st_start_{quiz['id']}", BLUE), HOME))
+                 kb(btn("🔄 أعيد الامتحان", f"st_start_{quiz['id']}"), HOME))
     return f"⚔️ تحدي {them}: هو {theirs['score']} من {theirs['total']}، {verdict}"
 
 
@@ -84,4 +84,4 @@ async def open_daily(bot: Bot, user_id: int, ref: str) -> None:
     host = (host_id := await invites.user_of(ref)) and await people.get(host_id)
     if host and host["is_registered"] and host_id != user_id:
         await notify(bot, user_id, f"⭐ <b>{esc(short_name(host['full_name']))}</b> يتحداك بسؤال اليوم. تعرف جوابه؟",
-                     kb(btn("⭐ افتح التحدي", "daily_open", GREEN)))
+                     kb(btn("⭐ افتح التحدي", "daily_open")))

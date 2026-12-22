@@ -7,7 +7,7 @@ from aiogram.types import CallbackQuery
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import BLUE, GREEN, HOME, age_on, back, bar, btn, count, duration, esc, kb, show
+from bot.ui import HOME, age_on, back, bar, btn, count, duration, esc, kb, show
 
 router = Router()
 
@@ -31,9 +31,9 @@ async def profile(call: CallbackQuery, user) -> None:
         lines.append(f"🎂 {age_on(date.fromisoformat(user['dob']), clock.today())} سنة")
     lines.append(f"🎯 الحلم: {esc(user['dream_college'] or 'بعدك ما حددته')}")
     await show(call, "\n".join(lines), kb(
-        btn("🎯 حدد كلية أحلامك", "set_edit_dream", GREEN) if not user["dream_college"] else None,
-        [btn("📈 أسبوعي", "view_weekly", BLUE), btn("🏅 أوسمتي", "view_achievements", BLUE)],
-        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN),
+        btn("🎯 حدد كلية أحلامك", "set_edit_dream") if not user["dream_college"] else None,
+        [btn("📈 أسبوعي", "view_weekly"), btn("🏅 أوسمتي", "view_achievements")],
+        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"),
         [btn("✉️ كبسولة الزمن", "capsule_menu"), btn("⚙️ الإعدادات", "settings_menu")], HOME))
 
 
@@ -61,7 +61,7 @@ async def weekly(call: CallbackQuery, user) -> None:
     if exams["n"]:
         lines.append(f"📝 امتحانات: {exams['n']}، والصح {round(100 * exams['good'] / max(exams['total'], 1))}%")
     lines += [f"⭐ كسبت: {count(earned, 'point')}", "", "<i>كل دقيقة تقربك من حلمك.</i>"]
-    await show(call, "\n".join(lines), kb(btn("⏱ سشن هسه", "timer_menu", GREEN), back("my_account")))
+    await show(call, "\n".join(lines), kb(btn("⏱ سشن هسه", "timer_menu"), back("my_account")))
 
 
 @router.callback_query(F.data.regexp(r"^view_achievements(_all)?$"))
@@ -80,5 +80,5 @@ async def badges(call: CallbackQuery, user) -> None:
         lines.append("بعدك ما أخذت وسام. شوف شلون تاخذهم 👇")
     await show(call, "\n".join(lines), kb(
         btn("📜 أوسمتي بس", "view_achievements") if everything
-        else btn("🔒 شلون آخذ الباقي؟", "view_achievements_all", BLUE),
+        else btn("🔒 شلون آخذ الباقي؟", "view_achievements_all"),
         back("my_account")))

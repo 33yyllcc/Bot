@@ -140,4 +140,4 @@ async def test_home_menu_has_every_section_in_a_tidy_order(world, ali):
                     ["🤝 ربعي", "🏆 الأوائل"], ["🎁 ادعُ ربعك واكسب نقاط"], ["👤 حسابي", "✉️ كبسولة الزمن"],
                     ["🎧 أجواء دراسية", "⚙️ الإعدادات"], ["ℹ️ عن البوت"]]
     styles = [[b.style for b in row] for row in ali.messages[-1].reply_markup.inline_keyboard]
-    assert styles[0] == ["primary", "primary"] and styles[4] == ["success"] and styles[5] == [None, None]
+    assert styles == [["primary"] * 2 if len(row) == 2 else ["success"] for row in rows]

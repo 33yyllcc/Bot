@@ -7,7 +7,7 @@ from bot import points
 from bot.database import db
 from bot.store import store
 from bot.texts import ABOUT
-from bot.ui import BLUE, HOME, back, btn, deliver, esc, kb, link, show, toast, web_link
+from bot.ui import HOME, back, btn, deliver, esc, kb, link, show, toast, web_link
 
 router = Router()
 
@@ -20,7 +20,7 @@ async def about(call: CallbackQuery, user) -> None:
     pages = await db.all("SELECT id, btn_title FROM about_bot_buttons ORDER BY id")
     media, kind = store.get("about_media"), store.get("about_media_type")
     await show(call, store.get("about_text", ABOUT),
-               kb(*[btn(page["btn_title"], f"abt_view_{page['id']}", BLUE) for page in pages], *links, HOME),
+               kb(*[btn(page["btn_title"], f"abt_view_{page['id']}") for page in pages], *links, HOME),
                photo=media if kind == "photo" else None, video=media if kind == "video" else None)
 
 
@@ -41,7 +41,7 @@ async def vibes(call: CallbackQuery, user) -> None:
         await show(call, "🎧 <b>أجواء دراسية</b>\n\nبعدها ما نزلت مقاطع. ارجعلنا قريب.", kb(HOME))
         return
     await show(call, "🎧 <b>أجواء دراسية</b>\n\nاختار مقطع يساعدك تركز 👇",
-               kb(*[btn(f"🎵 {row['title'] or f'مقطع {place}'}", f"play_vibe_{row['id']}", BLUE)
+               kb(*[btn(f"🎵 {row['title'] or f'مقطع {place}'}", f"play_vibe_{row['id']}")
                     for place, row in enumerate(rows, 1)], HOME))
 
 

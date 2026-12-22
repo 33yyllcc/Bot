@@ -11,7 +11,7 @@ from bot import clock, groups, people, study
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
 from bot.handlers.buddy import card
-from bot.ui import BLUE, GREEN, HOME, RED, ask, back, btn, count, duration, esc, kb, link, notify, short_name, show, toast
+from bot.ui import HOME, RED, ask, back, btn, count, duration, esc, kb, link, notify, short_name, show, toast
 
 router = Router()
 
@@ -41,7 +41,7 @@ async def screen(event, bot: Bot, user_id: int) -> None:
     group = await groups.group_of(user_id)
     if not group:
         await show(event, "👥 <b>المجموعة الدراسية</b>\n\nسوّي مجموعة لربعك، تبدون سشن سوا وتتنافسون بالنقاط.",
-                   kb([btn("➕ مجموعة جديدة", "group_create", GREEN), btn("🔑 عندي كود", "group_join", BLUE)],
+                   kb([btn("➕ مجموعة جديدة", "group_create"), btn("🔑 عندي كود", "group_join")],
                       back("partner_menu")))
         return
     members = await db.all(
@@ -66,9 +66,9 @@ async def screen(event, bot: Bot, user_id: int) -> None:
     me = await bot.me()
     url = f"https://t.me/{me.username}?start=g_{group['group_code']}"
     await show(event, "\n".join(lines), kb(
-        btn("✅ أنضم للسشن الشغّالة", f"gs_join_{running['id']}", GREEN) if running
-        else btn("🚀 سشن جماعي", "gs_new", GREEN),
-        link("📤 ادعي ربعك", f"https://t.me/share/url?url={quote(url)}&text={quote('انضم لمجموعتنا ببيت السادس 📚')}", BLUE),
+        btn("✅ أنضم للسشن الشغّالة", f"gs_join_{running['id']}") if running
+        else btn("🚀 سشن جماعي", "gs_new"),
+        link("📤 ادعي ربعك", f"https://t.me/share/url?url={quote(url)}&text={quote('انضم لمجموعتنا ببيت السادس 📚')}"),
         [btn("👤 الأعضاء", "group_people"), btn("✏️ الاسم", "group_rename") if owner else None],
         btn("🚪 أطلع من المجموعة", "group_leave", RED), back("partner_menu")))
 
@@ -134,7 +134,7 @@ async def request_join(bot: Bot, user_id: int, code: str) -> bool:
     user = await people.get(user_id)
     await notify(bot, group["creator_id"],
                  f"🔔 <b>طلب انضمام</b>\n\n<b>{esc(user['full_name'])}</b> يريد ينضم لـ «{esc(group['name'])}».",
-                 kb([btn("✅ أقبله", f"gr_y_{request_id}", GREEN), btn("✖️ لا", f"gr_n_{request_id}", RED)]))
+                 kb([btn("✅ أقبله", f"gr_y_{request_id}"), btn("✖️ لا", f"gr_n_{request_id}", RED)]))
     await notify(bot, user_id, f"✅ انرسل طلبك لصاحب «{esc(group['name'])}». أخبرك أول ما يوافق.", kb(HOME))
     return True
 
@@ -150,10 +150,10 @@ async def respond(call: CallbackQuery, bot: Bot, user) -> None:
     if result == "full":
         await toast(call, text, alert=True)
         return
-    await show(call, text, kb(btn("👥 المجموعة", "group_menu", BLUE), HOME))
+    await show(call, text, kb(btn("👥 المجموعة", "group_menu"), HOME))
     if result == "yes":
         await notify(bot, request["user_id"], f"🎉 صرت عضو بمجموعة «{esc(request['name'])}»!",
-                     kb(btn("👥 شوف المجموعة", "group_menu", BLUE)), effect="party")
+                     kb(btn("👥 شوف المجموعة", "group_menu")), effect="party")
     elif result == "no":
         await notify(bot, request["user_id"], f"صاحب مجموعة «{esc(request['name'])}» ما قبل الطلب هالمرة.")
 
@@ -161,7 +161,7 @@ async def respond(call: CallbackQuery, bot: Bot, user) -> None:
 @router.callback_query(F.data == "group_leave")
 async def leave_check(call: CallbackQuery) -> None:
     await show(call, "🚪 <b>تطلع من المجموعة؟</b>\n\nحتى ترجع تحتاج موافقة صاحبها من جديد.",
-               kb([btn("⬅️ لا، أبقى", "group_menu", BLUE), btn("إي، أطلع", "group_leave_yes", RED)]))
+               kb([btn("⬅️ لا، أبقى", "group_menu"), btn("إي، أطلع", "group_leave_yes", RED)]))
 
 
 @router.callback_query(F.data == "group_leave_yes")
@@ -207,7 +207,7 @@ async def remove(call: CallbackQuery, bot: Bot, user) -> None:
     if await groups.remove_member(user["user_id"], member_id):
         await toast(call, "انشال من المجموعة")
         await notify(bot, member_id, "طلعت من المجموعة الدراسية. تگدر تنضم لغيرها أو تسوي وحدة.",
-                     kb(btn("👥 المجموعات", "group_menu", BLUE)))
+                     kb(btn("👥 المجموعات", "group_menu")))
     await screen(call, bot, user["user_id"])
 
 
@@ -216,7 +216,7 @@ async def remove(call: CallbackQuery, bot: Bot, user) -> None:
 @router.callback_query(F.data == "gs_new")
 async def choose_plan(call: CallbackQuery) -> None:
     await show(call, "🚀 <b>سشن جماعي</b>\n\nاختار الوقت، وربعك يوصلهم إشعار ينضمون.",
-               kb([btn(f"{work}/{rest}", f"gs_go_{work}_{rest}", GREEN) for work, rest in study.PRESETS],
+               kb([btn(f"{work}/{rest}", f"gs_go_{work}_{rest}") for work, rest in study.PRESETS],
                   back("group_menu")))
 
 
@@ -234,14 +234,14 @@ async def launch(call: CallbackQuery, bot: Bot, user) -> None:
         return
     await show(call, f"🚀 <b>بدت السشن الجماعية!</b>\n\n📖 {count(work, 'minute')} دراسة، وبعدها "
                      f"{count(rest, 'minute')} ريست.\nوصل خبر لربعك.",
-               kb(btn("⏳ شگد باقي؟", "timer_menu", BLUE), HOME))
+               kb(btn("⏳ شگد باقي؟", "timer_menu"), HOME))
     others = [row["user_id"] for row in await db.all(
         """SELECT u.user_id FROM group_members m JOIN users u ON u.user_id = m.user_id
            WHERE m.group_id = ? AND u.user_id != ? AND u.is_blocked = 0 AND u.daily_alerts = 1""",
         group["id"], user["user_id"])]
     text = (f"🔥 <b>سشن جماعي!</b>\n\n<b>{esc(short_name(user['full_name']))}</b> بدا يدرس "
             f"{count(work, 'minute')}. تنضم؟")
-    markup = kb(btn("✅ أنضم", f"gs_join_{session_id}", GREEN))
+    markup = kb(btn("✅ أنضم", f"gs_join_{session_id}"))
     in_background(send_paced(bot, others, lambda user_id: bot.send_message(user_id, text, reply_markup=markup)))
 
 
@@ -253,4 +253,4 @@ async def join_session(call: CallbackQuery, user) -> None:
         return
     left = (session["ends_at"] - clock.epoch()) // 60 + 1
     await show(call, f"🚀 <b>انضميت!</b>\n\nتخلصون سوا بعد {count(left, 'minute')}. ركّز ولا تخذل ربعك.",
-               kb(btn("⏳ شگد باقي؟", "timer_menu", BLUE), HOME))
+               kb(btn("⏳ شگد باقي؟", "timer_menu"), HOME))

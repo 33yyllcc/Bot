@@ -9,7 +9,7 @@ from bot.database import db
 from bot.store import store
 from bot.texts import HOME as HOME_TEXT
 from bot.texts import JOIN, QUOTE, WELCOME
-from bot.ui import BLUE, GREEN, RED, bar, btn, clip, count, esc, kb, link, short_name, show, web_link
+from bot.ui import BLUE, GREEN, RED, bar, btn, clip, count, esc, fixed, kb, link, short_name, show, web_link
 
 
 def hello() -> str:
@@ -35,14 +35,14 @@ def fill(template: str, user, quote: str = QUOTE) -> str:
 
 
 async def welcome(event, user) -> None:
-    await show(event, fill(store.get("welcome_text", WELCOME), user), kb(btn("يلا نبدي 🚀", "start_journey", GREEN)),
+    await show(event, fill(store.get("welcome_text", WELCOME), user), kb(btn("يلا نبدي 🚀", "start_journey")),
                photo=store.get("welcome_photo"))
 
 
 def join_keyboard(missing: list) -> InlineKeyboardMarkup:
-    rows = [link(f"📢 {channel['title'] or f'القناة {place}'}", channel["url"], BLUE)
+    rows = [link(f"📢 {channel['title'] or f'القناة {place}'}", channel["url"])
             for place, channel in enumerate(missing, 1) if web_link(channel["url"] or "")]
-    return kb(*rows, btn("✅ تم الاشتراك", "verify_final", GREEN))
+    return kb(*rows, btn("✅ تم الاشتراك", "verify_final"))
 
 
 async def join(event, missing: list) -> None:
@@ -88,14 +88,15 @@ async def dynamic_rows(parent_id: int) -> list:
     """أزرار المالك. زر رابطه مو سليم ما ينعرض، حتى ما يوگف القائمة (يبين بـ «أزرار القائمة» بالإدارة)."""
     rows: dict[int, list] = {}
     for item in await db.all("SELECT * FROM buttons WHERE parent_id = ? ORDER BY row_idx, col_idx, id", parent_id):
-        style = item["color"] if item["color"] in (BLUE, GREEN, RED) else None
         if item["action_type"] == "url":
             url = web_link(item["url"] or "")
             if not url:
                 continue
-            cell = link(item["name"], url, style)
+            cell = link(item["name"], url)
         else:
-            cell = btn(item["name"] or "زر", f"dynbtn_{item['id']}", style)
+            cell = btn(item["name"] or "زر", f"dynbtn_{item['id']}")
+        if item["color"] in (BLUE, GREEN, RED):  # لون اختاره المالك
+            cell = fixed(cell, item["color"])
         row = rows.setdefault(item["row_idx"] or 0, [])
         if len(row) == 8:  # حد تليگرام بالصف الواحد
             row = rows[max(rows) + 1] = []
@@ -115,20 +116,21 @@ async def unanswered_daily(user_id: int):
 async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     waiting = await unanswered_daily(user["user_id"])
     exam = await paused.waiting(user["user_id"])
-    daily = (btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else btn("⭐ تحدي اليوم", "daily_open", BLUE))
+    daily = btn("⭐ تحدي اليوم ينتظرك" if waiting else "⭐ تحدي اليوم", "daily_open")
+    about = btn("ℹ️ عن البوت", "about_bot")
     return kb(
-        btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
+        btn(f"▶️ كمّل: {exam['name']}", "exam_resume") if exam else None,
         *await dynamic_rows(0),
-        [btn("📚 المحاضرات", "lectures_menu", BLUE), btn("✍️ الامتحانات", "exams_menu", BLUE)],
+        [btn("📚 المحاضرات", "lectures_menu"), btn("✍️ الامتحانات", "exams_menu")],
         daily,
-        [btn("⏱ سشن دراسي", "timer_menu", BLUE), btn("✅ مهامي", "todo_menu", BLUE)],
-        [btn("🤝 ربعي", "partner_menu", BLUE), btn("🏆 الأوائل", "leaderboard", BLUE)],
-        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN),
+        [btn("⏱ سشن دراسي", "timer_menu"), btn("✅ مهامي", "todo_menu")],
+        [btn("🤝 ربعي", "partner_menu"), btn("🏆 الأوائل", "leaderboard")],
+        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"),
         [btn("👤 حسابي", "my_account"), btn("✉️ كبسولة الزمن", "capsule_menu")],
         [btn("🎧 أجواء دراسية", "study_vibes"), btn("⚙️ الإعدادات", "settings_menu")],
-        btn("ℹ️ عن البوت", "about_bot", store.get("about_color")),
-        [btn("🛠 لوحة الإدارة", "admin_panel", GREEN) if role else None,
-         btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER) else None],
+        fixed(about, colour) if (colour := store.get("about_color")) else about,
+        [btn("🛠 لوحة الإدارة", "admin_panel") if role else None,
+         btn("👑 لوحة المالك", "owner_panel") if role in (people.FOUNDER, people.OWNER) else None],
     )
 
 

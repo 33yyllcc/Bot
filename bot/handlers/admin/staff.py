@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import commands, people
 from bot.config import config
 from bot.database import db
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, esc, kb, notify, short_name, show, toast
+from bot.ui import RED, ask, back, btn, esc, kb, notify, short_name, show, toast
 
 router = Router()
 
@@ -30,7 +30,7 @@ async def menu(call: CallbackQuery) -> None:
     await show(call, "\n".join(lines), kb(
         *[btn(f"{people.ROLE_NAMES[row['role']]} {short_name(row['full_name'] or row['first_name'], str(row['user_id']))}",
               f"del_staff_{row['user_id']}") for row in rows if row["role"] in people.ROLE_NAMES],
-        btn("➕ أضف شخص", "owner_add_admin", GREEN), back("owner_panel")))
+        btn("➕ أضف شخص", "owner_add_admin"), back("owner_panel")))
 
 
 @router.callback_query(F.data == "owner_add_admin")
@@ -51,7 +51,7 @@ async def got_target(message: Message, state: FSMContext, role) -> None:
     await state.set_state(Staff.role)
     await state.set_data({"target": person["user_id"], "name": person["full_name"]})
     await message.answer(f"شنو رتبة <b>{esc(person['full_name'])}</b>؟", reply_markup=kb(
-        btn("🛠 أدمن", "role_admin", BLUE), btn("👑 مالك", "role_owner", RED) if role == people.FOUNDER else None,
+        btn("🛠 أدمن", "role_admin"), btn("👑 مالك", "role_owner", RED) if role == people.FOUNDER else None,
         back("staff_menu", "✖️ إلغاء")))
 
 

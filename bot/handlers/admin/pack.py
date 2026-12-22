@@ -7,7 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import packs
-from bot.ui import BLUE, GREEN, OK, back, btn, count, esc, kb, react, show
+from bot.ui import OK, back, btn, count, esc, kb, react, show
 
 router = Router()
 
@@ -34,7 +34,7 @@ async def got_file(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.set_data({"file": message.document.file_id, "size": message.document.file_size or 0})
     await message.reply(f"📦 <b>ملف أسئلة جاهز</b>\n\n{esc(packs.describe(pack))}\n\n"
                         "<i>الموجود بنفس الاسم يتكمل عليه، والامتحان الموجود ما يتكرر.</i>",
-                        reply_markup=kb([back("admin_panel", "✖️ لا"), btn("✅ أضفها للبوت", "pack_go", GREEN)]))
+                        reply_markup=kb([back("admin_panel", "✖️ لا"), btn("✅ أضفها للبوت", "pack_go")]))
 
 
 @router.callback_query(Pack.confirm, F.data == "pack_go", flags={"keep": True})
@@ -51,5 +51,5 @@ async def add(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     if report["skipped"]:
         lines.append(f"⏭ {count(report['skipped'], 'exam')} موجودة من قبل، ما تكررت.")
     lines += ["", "الطلاب يشوفونها من هسه بـ ✍️ الامتحانات."]
-    await show(call, "\n".join(lines), kb(btn("🗂 شوفها وعدّل", f"mg_{report['code']}", BLUE),
+    await show(call, "\n".join(lines), kb(btn("🗂 شوفها وعدّل", f"mg_{report['code']}"),
                                           back("admin_panel", "🛠 لوحة الإدارة")))

@@ -12,7 +12,7 @@ from aiogram.utils.chat_action import ChatActionSender
 from bot import library, points
 from bot.database import db
 from bot.handlers.menu import send_content
-from bot.ui import BLUE, GREEN, HOME, back, btn, deliver, esc, kb, show, toast
+from bot.ui import HOME, back, btn, deliver, esc, kb, show, toast
 
 router = Router()
 
@@ -36,12 +36,12 @@ LECTURES = Section("lectures", "lectures_menu", "lp_", "📚 <b>المحاضرا
                    "بعدها ما نزلت محاضرات. ارجعلنا قريب.")
 
 
-def listing(items: list[tuple[str, str, str, str | None]]) -> tuple[list[str], list]:
-    """كل عنصر (رمز، اسم، وجهة، لون). زر فوق زر، وإذا اسم طويل تنكتب الأسماء كاملة ومرقمة بالرسالة."""
-    if not any(len(name) > LONG for _, name, _, _ in items):
-        return [], [btn(f"{icon} {name}", to, style) for icon, name, to, style in items]
-    lines = [f"<b>{n}.</b> {icon} {esc(name)}" for n, (icon, name, _, _) in enumerate(items, 1)]
-    return lines, [btn(f"{n}. {name}", to, style) for n, (_, name, to, style) in enumerate(items, 1)]
+def listing(items: list[tuple[str, str, str]]) -> tuple[list[str], list]:
+    """كل عنصر (رمز، اسم، وجهة). زر فوق زر، وإذا اسم طويل تنكتب الأسماء كاملة ومرقمة بالرسالة."""
+    if not any(len(name) > LONG for _, name, _ in items):
+        return [], [btn(f"{icon} {name}", to) for icon, name, to in items]
+    lines = [f"<b>{n}.</b> {icon} {esc(name)}" for n, (icon, name, _) in enumerate(items, 1)]
+    return lines, [btn(f"{n}. {name}", to) for n, (_, name, to) in enumerate(items, 1)]
 
 
 async def subjects(event, user, section: Section = EXAMS) -> None:
@@ -51,7 +51,7 @@ async def subjects(event, user, section: Section = EXAMS) -> None:
     if not rows:
         await show(event, f"{section.title}\n\n{section.empty}", kb(HOME))
         return
-    lines, cells = listing([("📘", row["name"], section.place + row["code"], BLUE) for row in rows])
+    lines, cells = listing([("📘", row["name"], section.place + row["code"]) for row in rows])
     await show(event, "\n".join([section.title, "", *lines, *([""] if lines else []), section.ask]), kb(*cells, HOME))
 
 
@@ -82,15 +82,15 @@ async def quiz_items(code: str, user_id: int) -> list:
     best = {row["target_id"]: row["best"] for row in await db.all(
         """SELECT target_id, MAX(score * 100 / total_questions) AS best FROM scores_history
            WHERE user_id = ? AND finished = 1 AND total_questions > 0 GROUP BY target_id""", user_id)}
-    return [("✅", f"{row['name']} · {best[row['id']]}%", f"st_start_{row['id']}", GREEN) if row["id"] in best
-            else ("✍️", row["name"], f"st_start_{row['id']}", GREEN)
+    return [("✅", f"{row['name']} · {best[row['id']]}%", f"st_start_{row['id']}") if row["id"] in best
+            else ("✍️", row["name"], f"st_start_{row['id']}")
             for row in await library.quizzes(code) if row["n"]]
 
 
 async def lecture_items(code: str, user_id: int) -> list:
     opened = {row["key"] for row in await db.all(
         "SELECT key FROM counters WHERE user_id = ? AND key LIKE 'lecture:%'", user_id)}
-    return [("☑️" if f"lecture:{row['id']}" in opened else row["icon"], row["title"], f"lec_{row['id']}", None)
+    return [("☑️" if f"lecture:{row['id']}" in opened else row["icon"], row["title"], f"lec_{row['id']}")
             for row in await library.lectures(code)]
 
 
@@ -104,7 +104,7 @@ async def open_place(call: CallbackQuery, user) -> None:
         await subjects(call, user, section)
         return
     filled = await library.filled(section.kind)
-    items = [("📑" if code[0] == "s" else "📌", row["name"], section.place + row["code"], BLUE)
+    items = [("📑" if code[0] == "s" else "📌", row["name"], section.place + row["code"])
              for row in await library.children(code) if row["code"] in filled]
     own = await (quiz_items if section is EXAMS else lecture_items)(code, user["user_id"])
     lines, cells = listing(items + own)
@@ -128,7 +128,7 @@ async def open_lecture(call: CallbackQuery, bot: Bot, user) -> None:
     async with ChatActionSender.upload_document(bot=bot, chat_id=user_id):
         await send_files(bot, user_id, await library.lecture_files(row["id"]))
     await points.bump(user_id, f"lecture:{row['id']}", "")
-    exams = [btn("✍️ اختبر نفسك", f"pl_{code}", GREEN)] if any(quiz["n"] for quiz in await library.quizzes(code)) else []
+    exams = [btn("✍️ اختبر نفسك", f"pl_{code}")] if any(quiz["n"] for quiz in await library.quizzes(code)) else []
     await bot.send_message(user_id, f"👆 <b>{esc(row['title'])}</b>", reply_markup=kb(
         exams, btn("⏱ أبدي سشن وأدرسها", "timer_menu"), [back(f"lp_{code}"), HOME]))
 

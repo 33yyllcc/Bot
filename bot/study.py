@@ -6,7 +6,7 @@ from aiogram import Bot
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import GREEN, HOME, btn, count, kb, notify
+from bot.ui import HOME, btn, count, kb, notify
 
 log = logging.getLogger(__name__)
 
@@ -110,9 +110,9 @@ async def _finish_study(bot: Bot, timer, now: int) -> None:
         text += f"\n⭐ +{count(gained, 'point')}"
     if rest:
         text += f"\n\n☕ بدأ الريست: {count(rest, 'minute')}. اشرب ماي وتحرك شوية."
-        markup = kb(btn("⏭ اطفر الريست وكمّل", "timer_restart", GREEN), btn("⏹ كافي لليوم", "timer_cancel"))
+        markup = kb(btn("⏭ اطفر الريست وكمّل", "timer_restart"), btn("⏹ كافي لليوم", "timer_cancel"))
     else:
-        markup = kb(btn("🔄 سشن ثانية", "timer_restart", GREEN), HOME)
+        markup = kb(btn("🔄 سشن ثانية", "timer_restart"), HOME)
     await notify(bot, user_id, text, markup, effect="fire")
     user = await db.one("SELECT * FROM users WHERE user_id = ?", user_id)
     await points.celebrate(bot, user_id, *_moment_badges(timer["started_at"], user))
@@ -127,7 +127,7 @@ async def _finish_rest(bot: Bot, timer, now: int) -> None:
             return
         await db.run("UPDATE users SET rest_ended_at = ? WHERE user_id = ?", now, timer["user_id"])
     await notify(bot, timer["user_id"], "🔔 <b>خلص الريست!</b>\nنرجع نكمل؟",
-                 kb(btn("🔄 يلا نكمل", "timer_restart", GREEN), btn("⏹ كافي لليوم", "timer_cancel")))
+                 kb(btn("🔄 يلا نكمل", "timer_restart"), btn("⏹ كافي لليوم", "timer_cancel")))
 
 
 # ---------------------------------------------------------------- السشن الجماعي
@@ -176,4 +176,4 @@ async def _nudge_groups(bot: Bot, now: int) -> None:
         for row in lazy:
             await notify(bot, row["user_id"],
                          "👀 <b>يا كسول!</b>\nربعك صارلهم فترة يدرسون وإنت بعدك تتصفح. گوم افتح كتابك 😠📚",
-                         kb(btn("✅ أنضم وياهم", f"gs_join_{session['id']}", GREEN)))
+                         kb(btn("✅ أنضم وياهم", f"gs_join_{session['id']}")))

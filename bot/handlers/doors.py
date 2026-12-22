@@ -14,7 +14,7 @@ from bot import membership, people, screens
 from bot.config import config
 from bot.database import db
 from bot.handlers.start import after_entry
-from bot.ui import BLUE, GREEN, btn, esc, kb, notify
+from bot.ui import btn, esc, kb, notify
 
 router = Router()
 
@@ -74,5 +74,5 @@ async def bot_moved(update: ChatMemberUpdated, bot: Bot) -> None:
         await notify(bot, update.from_user.id,
                      f"📢 صرت أدمن بـ <b>{title}</b>.\n\nتريدها اشتراك إجباري؟ الطلاب ما يدخلون البوت إلا يشتركون بيها.\n"
                      "<i>التمويل: تحدد عدد، ولما يشتركون بيها هالعدد من البوت تنشال وحدها.</i>",
-                     kb(btn("➕ إي، ضيفها اشتراك دائم", f"ch_add_{update.chat.id}", GREEN),
-                        btn("💰 موّلها بعدد محدد", f"promo_pick_{update.chat.id}", BLUE), btn("لا", "ch_add_no")))
+                     kb(btn("➕ إي، ضيفها اشتراك دائم", f"ch_add_{update.chat.id}"),
+                        btn("💰 موّلها بعدد محدد", f"promo_pick_{update.chat.id}"), btn("لا", "ch_add_no")))

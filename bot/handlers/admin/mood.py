@@ -6,7 +6,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot.database import db
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, clip, esc, kb, show, toast
+from bot.ui import RED, ask, back, btn, clip, esc, kb, show, toast
 
 router = Router()
 
@@ -28,7 +28,7 @@ async def menu(call: CallbackQuery) -> None:
     totals = {row["content_type"]: row["n"] for row in await db.all(
         "SELECT content_type, COUNT(*) AS n FROM admin_dynamic_content GROUP BY content_type")}
     await show(call, "🧠 <b>التحفيز والرزايل والأجواء</b>", kb(
-        *[btn(f"{name} ({totals.get(kind, 0)})", f"mood_{key}_0", BLUE) for key, (kind, name, _) in KINDS.items()],
+        *[btn(f"{name} ({totals.get(kind, 0)})", f"mood_{key}_0") for key, (kind, name, _) in KINDS.items()],
         back("admin_panel")))
 
 
@@ -39,11 +39,11 @@ async def listing(call: CallbackQuery, key: str, page: int) -> None:
     rows = await db.all("SELECT * FROM admin_dynamic_content WHERE content_type = ? ORDER BY id DESC LIMIT ? OFFSET ?",
                         kind, PAGE, page * PAGE)
     await show(call, f"{name}\n\n{about}" + ("\n\nاضغط على أي واحد حتى تشوفه أو تحذفه." if rows else ""), kb(
-        btn("➕ أضف", f"add_dyn_{key}", GREEN),
+        btn("➕ أضف", f"add_dyn_{key}"),
         *[btn(clip(row["title"] or f"مقطع {row['id']}" if key == "vibe" else row["content_data"], 45),
               f"mood_see_{row['id']}") for row in rows],
-        [btn("➡️ قبلها", f"mood_{key}_{page - 1}", BLUE) if page else None,
-         btn("بعدها ⬅️", f"mood_{key}_{page + 1}", BLUE) if (page + 1) * PAGE < total else None],
+        [btn("➡️ قبلها", f"mood_{key}_{page - 1}") if page else None,
+         btn("بعدها ⬅️", f"mood_{key}_{page + 1}") if (page + 1) * PAGE < total else None],
         back("manage_psychology")))
 
 
@@ -61,7 +61,7 @@ async def see(call: CallbackQuery) -> None:
         return
     key = next(key for key, (kind, _, _) in KINDS.items() if kind == row["content_type"])
     text = f"🎵 {esc(row['title'] or 'مقطع')}" if key == "vibe" else esc(row["content_data"])
-    await show(call, text, kb(btn("▶️ اسمعه", f"play_vibe_{row['id']}", BLUE) if key == "vibe" else None,
+    await show(call, text, kb(btn("▶️ اسمعه", f"play_vibe_{row['id']}") if key == "vibe" else None,
                               btn("🗑 احذفه", f"mood_del_{row['id']}", RED), back(f"mood_{key}_0")))
 
 
@@ -89,7 +89,7 @@ async def got_text(message: Message, state: FSMContext) -> None:
     key = (await state.get_data())["key"]
     await db.run("INSERT INTO admin_dynamic_content (content_type, content_data) VALUES (?, ?)",
                  KINDS[key][0], message.text[:2000])
-    await message.answer("✅ انحفظت. دز الثانية، أو اضغط «خلصت».", reply_markup=kb(btn("✅ خلصت", f"mood_{key}_0", GREEN)))
+    await message.answer("✅ انحفظت. دز الثانية، أو اضغط «خلصت».", reply_markup=kb(btn("✅ خلصت", f"mood_{key}_0")))
 
 
 @router.message(Mood.audio, F.audio | F.voice)
@@ -99,4 +99,4 @@ async def got_audio(message: Message) -> None:
     await db.run("INSERT INTO admin_dynamic_content (content_type, content_data, title) VALUES ('vibe_audio', ?, ?)",
                  file.file_id, clip(title, 50) if title else None)
     await message.answer("✅ انحفظ المقطع. دز الثاني، أو اضغط «خلصت».",
-                         reply_markup=kb(btn("✅ خلصت", "mood_vibe_0", GREEN)))
+                         reply_markup=kb(btn("✅ خلصت", "mood_vibe_0")))

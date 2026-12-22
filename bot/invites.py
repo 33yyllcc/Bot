@@ -11,7 +11,7 @@ from aiogram import Bot
 from bot import clock, people, points
 from bot.database import db
 from bot.texts import BRAND
-from bot.ui import GREEN, HOME, btn, count, esc, kb, notify, short_name
+from bot.ui import HOME, btn, count, esc, kb, notify, short_name
 
 INVITER_POINTS = 10  # لصاحب الرابط عن كل طالب جديد
 NEWCOMER_POINTS = 5  # هدية البداية للي جاي من دعوة
@@ -100,12 +100,12 @@ async def settle(bot: Bot, user) -> None:
         lines.append("🛡 هديتك: <b>درع ستريك</b> يحميك من يوم غياب.")
     if coming := next_gift(done):
         lines.append(f"🎯 باقيلك {coming[0] - done} على: {coming[1]}")
-    await notify(bot, host_id, "\n".join(lines), kb(btn("🎁 ادعُ بعد", "invite_menu", GREEN), HOME), effect="party")
+    await notify(bot, host_id, "\n".join(lines), kb(btn("🎁 ادعُ بعد", "invite_menu"), HOME), effect="party")
     await points.celebrate(bot, host_id)
     await notify(bot, user_id, f"🎁 <b>هدية البداية: +{count(NEWCOMER_POINTS, 'point')}</b>\n"
                                f"لأنك جيت من دعوة <b>{esc(short_name(host['full_name']))}</b>. "
                                "وإنت هم ادعُ ربعك واكسب مثله 👇",
-                 kb(btn("🎁 ادعُ ربعك", "invite_menu", GREEN)))
+                 kb(btn("🎁 ادعُ ربعك", "invite_menu")))
 
 
 INVITE_TEXT = f"تعال ادرس وياي بـ{BRAND} 📚 محاضرات وامتحانات السادس، وتحدي كل يوم، ونتنافس بالنقاط. سجل من هنا 👇"

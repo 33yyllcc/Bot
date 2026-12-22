@@ -10,7 +10,7 @@ from aiogram.types import Message
 
 from bot.broadcaster import in_background
 from bot.reader import BadFile, read_poll, read_text, text_of_file
-from bot.ui import BLUE, CAPTION_LIMIT, GREEN, btn, clip, esc, kb
+from bot.ui import BLUE, CAPTION_LIMIT, GREEN, btn, clip, esc, fixed, kb
 
 FILE_KINDS = ("animation", "video", "audio", "voice", "document", "video_note", "sticker")  # الـ GIF قبل الملف
 READ_ROOM = 15 * 1024 * 1024
@@ -88,8 +88,8 @@ def option_rows(item: dict, to: str) -> tuple[str, list]:
     """(الخيارات كنص إذا طويلة، الأزرار). المأشّر أخضر."""
     long = any(len(option) > 40 for option in item["options"])
     text = "\n".join(f"<b>{LETTERS[n]})</b> {esc(option)}" for n, option in enumerate(item["options"])) if long else ""
-    cells = [btn(("✅ " if n == item["right"] else "") + (LETTERS[n] if long else option), f"{to}_{n}",
-                 GREEN if n == item["right"] else BLUE) for n, option in enumerate(item["options"])]
+    cells = [fixed(btn(("✅ " if n == item["right"] else "") + (LETTERS[n] if long else option), f"{to}_{n}"),
+                   GREEN if n == item["right"] else BLUE) for n, option in enumerate(item["options"])]
     return text, ([cells] if long else [[cell] for cell in cells])
 
 

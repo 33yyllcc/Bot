@@ -10,7 +10,7 @@ from bot import library, people
 from bot.database import db
 from bot.handlers.admin import lectures, questions
 from bot.handlers.admin.where import ASK_NAME, chapter_rows, pairs, stream_rows
-from bot.ui import BLUE, GREEN, RED, ask, back, btn, count, esc, kb, show, toast
+from bot.ui import RED, ask, back, btn, count, esc, kb, show, toast
 
 router = Router()
 
@@ -24,9 +24,9 @@ async def panel(event, role: str) -> None:
     await show(event, "🛠 <b>لوحة الإدارة</b>\n\nشنو تريد تضيف؟\n\n"
                       "<i>أسرع طريقة: دز الملف أو السؤال هنا مباشرة، وأنا أسألك وين أحطه.\n"
                       "📦 عندك ملف أسئلة جاهز (json)؟ دزه هنا وينضاف كله بضغطة.</i>", kb(
-        [btn("📚 أضف محاضرات", "go_lec", GREEN), btn("❓ أضف أسئلة", "go_q", GREEN)],
-        btn("🗂 المواد: شوف وعدّل", "manage_content", BLUE),
-        [btn("⭐ تحدي اليوم", "add_daily_q", BLUE), btn("🧠 التحفيز والأجواء", "manage_psychology", BLUE)],
+        [btn("📚 أضف محاضرات", "go_lec"), btn("❓ أضف أسئلة", "go_q")],
+        btn("🗂 المواد: شوف وعدّل", "manage_content"),
+        [btn("⭐ تحدي اليوم", "add_daily_q"), btn("🧠 التحفيز والأجواء", "manage_psychology")],
         btn("🔘 أزرار القائمة", "bm_0"),
         back("home" if role == people.ADMIN else "owner_panel")))
 
@@ -46,8 +46,8 @@ async def panel_command(message: Message, state: FSMContext, role) -> None:
 async def root(call: CallbackQuery) -> None:
     rows = await library.children("")
     await show(call, "🗂 <b>المواد</b>" + ("" if rows else "\n\nبعدها فارغة. سوّيها بضغطة وحدة 👇"), kb(
-        *pairs([btn(f"📘 {row['name']}", f"mg_{row['code']}", BLUE) for row in rows]),
-        *([] if rows else stream_rows("mg_stream")), btn("➕ مادة", "mg_new_0", GREEN), back("admin_panel")))
+        *pairs([btn(f"📘 {row['name']}", f"mg_{row['code']}") for row in rows]),
+        *([] if rows else stream_rows("mg_stream")), btn("➕ مادة", "mg_new_0"), back("admin_panel")))
 
 
 @router.callback_query(F.data.regexp(r"^mg_[sct]\d+$"))
@@ -65,11 +65,11 @@ async def screen(event, code: str) -> None:
     inside = [f"📚 {count(len(books), 'lecture')}"] * bool(books) + [f"✍️ {count(len(exams), 'exam')}"] * bool(exams)
     empty = "اختار، أو أضف هنا 👇" if rows else "بعده فارغ. أضف 👇"
     await show(event, f"🗂 <b>{esc(spot.path)}</b>\n\n{'   '.join(inside) or empty}", kb(
-        *pairs([btn(f"{'📑' if code[0] == 's' else '📌'} {row['name']}", f"mg_{row['code']}", BLUE) for row in rows]),
+        *pairs([btn(f"{'📑' if code[0] == 's' else '📌'} {row['name']}", f"mg_{row['code']}") for row in rows]),
         chapter_rows(f"mg_chapters_{code}") if code[0] == "s" and not rows else None,
         *[btn(f"{row['icon']} {row['title']}", f"lm_{row['id']}") for row in books],
         *[btn(f"✍️ {row['name']} ({row['n']})", f"qz_{row['id']}") for row in exams],
-        [btn("➕ محاضرات", f"mg_lec_{code}", GREEN), btn("➕ أسئلة", f"mg_q_{code}", GREEN)],
+        [btn("➕ محاضرات", f"mg_lec_{code}"), btn("➕ أسئلة", f"mg_q_{code}")],
         [btn(f"➕ {child}", f"mg_new_{code}") if child else None, btn("✏️ الاسم", f"mg_name_{code}"),
          btn("🗑 احذف", f"mg_del_{code}", RED)],
         back(f"mg_{spot.parent}" if spot.parent else "manage_content")))
