@@ -1,0 +1,9 @@
+# ينتظر الطلب: ملف فارغ يحطه البوت بمجلد بياناته. اللي داخله ما ينقرا أبد.
+[Unit]
+Description=Wait for the bot's update button
+
+[Path]
+PathExists=/var/lib/bait-alsades/update-request
+
+[Install]
+WantedBy=multi-user.target

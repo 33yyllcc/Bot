@@ -9,7 +9,8 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", MISTRAL_API_KEY="", BACKUP_PASSWORD="", BAIT_SECRETS="/nonexistent")
+os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", BACKUP_PASSWORD="", BAIT_SECRETS="/nonexistent",
+                  GROQ_API_KEY="", OPENROUTER_API_KEY="", MISTRAL_API_KEY="")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
@@ -18,7 +19,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, clock, membership
+from bot import ai, alerts, app, broadcaster, clock, membership
 from bot.config import config
 from bot.database import db
 from bot.handlers import board
@@ -263,6 +264,7 @@ def data_dir(tmp_path):
     membership.reset()
     board.forget_kept()
     alerts._last.clear()
+    ai._rest.clear()
     return tmp_path
 
 

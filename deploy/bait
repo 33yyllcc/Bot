@@ -9,11 +9,37 @@ export BAIT_SECRETS=/etc/bait-alsades/secrets
 
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 
+# ينزل الجديد من GitHub، وإذا ما اشتغل يرجع للنسخة اللي چانت. النتيجة بـ STATE
+update() {
+  STATE=nogit
+  [ -d "$APP/.git" ] || return 0
+  local before after said
+  git -C "$APP" config credential.helper "store --file /root/.bait-git"
+  before=$(git -C "$APP" rev-parse HEAD)
+  if said=$(LC_ALL=C git -C "$APP" fetch --quiet 2>&1); then :; else
+    echo "$said"
+    STATE=net
+    if grep -qiE 'username|password|authentication|not found|403' <<<"$said"; then STATE=login; fi
+    return 0
+  fi
+  after=$(git -C "$APP" rev-parse '@{upstream}')
+  STATE=same
+  [ "$before" != "$after" ] || return 0
+  git -C "$APP" log --oneline "$before..$after" || true
+  STATE="done"
+  git -C "$APP" reset --quiet --hard "$after"
+  if bash "$APP/install.sh" </dev/null; then return 0; fi
+  STATE=failed
+  echo "↩️ أرجع للنسخة اللي چانت"
+  git -C "$APP" reset --quiet --hard "$before"
+  bash "$APP/install.sh" </dev/null || true
+}
+
 case "${1:-}" in
   status)
     systemctl status bait --no-pager --lines 5 || true ;;
   logs)
-    journalctl -u bait -n "${2:-60}" -f ;;
+    if [ "${2:-}" = update ]; then journalctl -u bait-update -n 80 --no-pager; else journalctl -u bait -n "${2:-60}" -f; fi ;;
   restart)
     systemctl restart bait && echo "✅ انعاد التشغيل" ;;
   stop)
@@ -24,11 +50,25 @@ case "${1:-}" in
     (cd "$APP" && "$PYTHON" main.py setup) || true
     systemctl start bait && echo "✅ البوت يشتغل" ;;
   update)
-    [ -d "$APP/.git" ] || { echo "نزّل ملفات البوت الجديدة، ومن مجلدها: sudo bash install.sh"; exit 1; }
-    git -C "$APP" config credential.helper "store --file /root/.bait-git"
     umask 077
-    git -C "$APP" pull --ff-only
-    exec bash "$APP/install.sh" ;;
+    [ -t 2 ] || export GIT_TERMINAL_PROMPT=0
+    update
+    case "$STATE" in
+      done) ;;
+      same) echo "✅ عندك آخر نسخة"; bash "$APP/install.sh" </dev/null >/dev/null && echo "✅ البوت يشتغل" ;;
+      login) echo "❌ GitHub ما قبل الدخول. اسم حسابك، وبمكان كلمة السر توكن من github.com/settings/tokens"; exit 1 ;;
+      net) echo "❌ السيرفر ما وصل لـ GitHub"; exit 1 ;;
+      nogit) echo "نزّل ملفات البوت بـ git clone، ومن مجلدها: sudo bash install.sh"; exit 1 ;;
+      failed) echo "❌ التحديث ما زبط، والبوت رجع للنسخة اللي چانت. السبب فوق."; exit 1 ;;
+    esac ;;
+  from-bot)
+    # يشغّله زر التحديث بالبوت. مكان الطلب بيد البوت: نمسحه وما نقرا منه شي
+    rm -rf -- "$DATA/update-request"
+    export GIT_TERMINAL_PROMPT=0
+    STATE=failed
+    trap 'printf "{\"state\": \"%s\", \"at\": %s}\n" "$STATE" "$(date +%s)" > /var/lib/bait-update/result.new
+          chmod 644 /var/lib/bait-update/result.new; mv /var/lib/bait-update/result.new /var/lib/bait-update/result' EXIT
+    update ;;
   restore)
     [ -f "${2:-}" ] || { echo "الاستعمال: bait restore الملف.zip"; exit 1; }
     file=$DATA/restore-upload
@@ -44,10 +84,11 @@ case "${1:-}" in
 
   bait status          يشتغل؟
   bait logs            السجل مباشر (Ctrl+C يطلعك)
+  bait logs update     آخر تحديث شنو صار بي
   bait restart         إعادة تشغيل
   bait stop            إيقاف
-  bait settings        تغيير التوكن، المالك، مفتاح المساعد، كلمة سر النسخ
-  bait update          آخر نسخة من GitHub
+  bait settings        تغيير التوكن، المالك، مفاتيح المساعد، كلمة سر النسخ
+  bait update          آخر نسخة من GitHub (أو الزر بالبوت: 👑 لوحة المالك)
   bait restore FILE    استرجاع نسخة احتياطية
 HELP
     ;;

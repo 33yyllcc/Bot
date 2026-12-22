@@ -15,7 +15,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 
-from bot import ai, backup, broadcaster, commands, scheduler, vault
+from bot import ai, backup, broadcaster, commands, scheduler, updates, vault
 from bot.config import config
 from bot.database import db
 from bot.handlers import build_router
@@ -104,6 +104,7 @@ async def main() -> None:
         if waiting := store.get("restart_by"):
             store.set(restart_by=None)
             await notify(bot, waiting, "✅ رجع البوت يشتغل.")
+        updates.resume(bot)
         log.info("البوت يشتغل. البيانات بـ %s", config.data_dir)
         await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
     finally:

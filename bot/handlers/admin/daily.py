@@ -51,7 +51,7 @@ async def take(bot: Bot, user_id: int, state: FSMContext, packed: dict) -> None:
     else:
         try:
             async with ChatActionSender.typing(bot=bot, chat_id=user_id):
-                drafts, _ = await read(bot, packed)
+                drafts = (await read(bot, packed)).drafts
         except (BadFile, AIError) as error:
             await bot.send_message(user_id, f"⚠️ {error}")
             return

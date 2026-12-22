@@ -14,8 +14,7 @@ class Config:
     bot_token: str
     founder_id: int
     data_dir: Path
-    mistral_key: str
-    mistral_model: str
+    ai_keys: dict[str, str]
     backup_password: str
 
 
@@ -44,8 +43,7 @@ def load() -> Config:
         bot_token=_required("BOT_TOKEN"),
         founder_id=int(founder),
         data_dir=_data_dir(),
-        mistral_key=os.environ.get("MISTRAL_API_KEY", "").strip(),
-        mistral_model=os.environ.get("MISTRAL_MODEL", "").strip() or "mistral-small-latest",
+        ai_keys={code: key for code, name in vault.AI.items() if (key := os.environ.get(name, "").strip())},
         backup_password=os.environ.get("BACKUP_PASSWORD", "").strip(),
     )
 

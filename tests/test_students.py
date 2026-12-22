@@ -383,10 +383,9 @@ def smart(monkeypatch):
         return smart_answers.pop(0) if smart_answers else "الجواب: **v = d / t** و x_1 < 5"
 
     smart_answers: list[str] = []
-    object.__setattr__(config, "mistral_key", "k")
+    monkeypatch.setitem(config.ai_keys, "groq", "k")
     monkeypatch.setattr(ai, "answer", answer)
-    yield asked, smart_answers
-    object.__setattr__(config, "mistral_key", "")
+    return asked, smart_answers
 
 
 async def test_ai_keeps_the_thread_and_the_limit(world, ali, smart):
@@ -414,7 +413,7 @@ async def test_ai_answer_always_arrives(world, ali, smart, reply):
 
 async def test_ai_failure_costs_nothing(world, ali, smart, monkeypatch):
     async def fail(*_):
-        raise ai.AIError("المساعد واگع حالياً. وصل خبر للإدارة.", down=True)
+        raise ai.AIError("المساعد واگع حالياً. وصل خبر للإدارة.", "⚠️ المساعد ما يجاوب")
     monkeypatch.setattr(ai, "answer", fail)
     await ali.press("ai_chat")
     assert "واگع" in await ali.say("سؤال")

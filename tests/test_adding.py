@@ -1,10 +1,14 @@
 """إضافة المحتوى مثل ما يسويها أدمن مستعجل: ملفات، أسئلة بكل الأشكال، وبدون قوائم."""
 
+import base64
+import io
 import json
 
+import pypdfium2
 import pytest
 from aiogram import types as t
 from conftest import FOUNDER, add_quiz
+from PIL import Image
 
 from bot import ai, library
 from bot.config import config
@@ -23,17 +27,29 @@ def reader(monkeypatch):
     said: list = []
     asked: list = []
 
-    async def post(path, body, seconds=60):
-        asked.append((path, body))
+    async def post(code, model, path, body, seconds):
+        asked.append(body)
         answer = said.pop(0)
-        if path == "ocr":
-            return {"pages": [{"index": 0, "markdown": answer}]}
         return {"choices": [{"message": {"content": answer if isinstance(answer, str) else json.dumps(answer)}}]}
 
-    object.__setattr__(config, "mistral_key", "k")
+    monkeypatch.setitem(config.ai_keys, "openrouter", "k")
     monkeypatch.setattr(ai, "_post", post)
-    yield said, asked
-    object.__setattr__(config, "mistral_key", "")
+    return said, asked
+
+
+def picture(side: int = 40) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGBA", (side, side)).save(out, "PNG")
+    return out.getvalue()
+
+
+def paper(pages: int) -> bytes:
+    document = pypdfium2.PdfDocument.new()
+    for _ in range(pages):
+        document.new_page(200, 300)
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
 
 
 async def rows(table: str) -> list[dict]:
@@ -209,10 +225,13 @@ FOUND = {"questions": [{"q": "س 1؟", "options": ["أ أ", "ب ب"], "answer": 
 async def test_photo_of_a_paper_is_reviewed_first(world, admin, reader):
     said, asked = reader
     said.append(FOUND)
+    world.tg.files["pic"] = picture(4000)
     await open_questions(admin)
     await admin.send("photo", "pic")
     await world.settle()
-    assert asked[0][1]["response_format"] == {"type": "json_object"}
+    assert asked[0]["response_format"] == {"type": "json_object"}
+    shot = base64.b64decode(asked[0]["messages"][1]["content"][1]["image_url"]["url"].split(",")[1])
+    assert Image.open(io.BytesIO(shot)).size == (1600, 1600)  # تصغر قبل ما تروح
     assert await rows("questions") == [] and "راجع قبل الحفظ" in admin.screen
     await admin.tap("ب ب")  # الذكاء غلط بالأول
     await admin.tap("احفظ الكل")
@@ -221,21 +240,34 @@ async def test_photo_of_a_paper_is_reviewed_first(world, admin, reader):
 
 async def test_pdf_and_messy_text_go_to_the_ai(world, admin, reader):
     said, asked = reader
-    world.tg.files["PDF"] = b"%PDF"
-    said += ["نص الورقة", FOUND, FOUND]
+    world.tg.files["PDF"] = paper(6)
+    said += [FOUND, FOUND, FOUND]
     await open_questions(admin)
     await admin.send("document", "PDF", name="اسئلة.PDF")
     await world.settle()
-    assert [path for path, _ in asked] == ["ocr", "chat/completions"]
+    assert [len(body["messages"][1]["content"]) - 1 for body in asked] == [4, 2]  # 6 صفحات بطلبين
+    assert "باقي 6" in admin.screen and "صفحة" not in admin.everything()
     await admin.tap("اترك الباقي")
     await admin.say("كلام مو مرتب عن الدرس\n\nوبعده كلام ثاني\n\nوثالث")
     await world.settle()
     assert len(asked) == 3 and "راجع" in admin.screen
 
 
+async def test_long_or_broken_pdf(world, admin, reader):
+    said, _ = reader
+    world.tg.files |= {"LONG": paper(20), "BAD": b"%PDF nothing"}
+    said += [FOUND] * 3
+    await open_questions(admin)
+    await admin.send("document", "LONG", name="a.pdf")
+    await admin.send("document", "BAD", name="b.pdf")
+    await world.settle()
+    assert "أول 12 من 20 صفحة" in admin.everything() and "ما ينفتح" in admin.everything()
+
+
 @pytest.mark.parametrize("answer", ["مو JSON", {"questions": []}, {"questions": [{"q": ""}]}])
 async def test_ai_that_finds_nothing_says_so(world, admin, reader, answer):
     reader[0].append(answer)
+    world.tg.files["pic"] = picture()
     await open_questions(admin)
     await admin.send("photo", "pic")
     await world.settle()
@@ -417,11 +449,13 @@ async def test_staff_get_the_add_command(world, founder):
 
 
 async def test_dead_key_reaches_the_founder(world, admin, reader, monkeypatch):
-    async def dead(path, body, seconds=60):
-        raise ai.AIError("المساعد واگع حالياً. وصل خبر للإدارة.", down=True)
+    async def dead(code, model, *_):
+        ai._pause(code, model, 3600, "key")
+        raise ai._Next("401")
 
+    world.tg.files["pic"] = picture()
     monkeypatch.setattr(ai, "_post", dead)
     await open_questions(admin)
     await admin.send("photo", "pic")
     await world.settle()
-    assert "واگع" in admin.everything() and "Mistral" in world.phone(FOUNDER).everything()
+    assert "واگع" in admin.everything() and "bait settings" in world.phone(FOUNDER).everything()

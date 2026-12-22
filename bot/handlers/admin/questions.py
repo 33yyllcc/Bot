@@ -121,10 +121,12 @@ async def take(bot: Bot, user_id: int, state: FSMContext, item: dict) -> None:
         if needs_ai(item):
             await board.put(bot, user_id, "⏳ دا أقراها… ثواني.")
         async with ChatActionSender.typing(bot=bot, chat_id=user_id):
-            drafts, by_ai = await read(bot, item)
+            drafts, by_ai, note = await read(bot, item)
     except (BadFile, AIError) as error:
         await bot.send_message(user_id, f"⚠️ {error}")
         return
+    if note:
+        await bot.send_message(user_id, f"📄 {note}")
     notes = []
     for one in drafts:
         if trouble := problem(one):

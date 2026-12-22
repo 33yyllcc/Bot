@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.chat_action import ChatActionSender
 
 from bot import ai, points
-from bot.alerts import AI_DOWN, tell_founder
+from bot.alerts import tell_founder
 from bot.ui import BLUE, HOME, btn, chunks, count, kb, md_to_html, show
 
 router = Router()
@@ -38,7 +38,7 @@ async def screen(event, state: FSMContext, user_id: int) -> None:
     await show(event, "🤖 <b>المساعد الذكي</b>\n\n✍️ اكتب سؤالك، أو 📸 صوّره ودزه.\n"
                       "وإذا ما فهمت شي گله: <i>اشرحها أبسط</i>.\n\n"
                       f"باقيلك اليوم: <b>{count(left, 'question')}</b>\n"
-                      "<i>الذكاء ممكن يغلط، قارن ويه الكتاب.</i>", kb(HOME))
+                      "<i>الذكاء ممكن يغلط، قارن ويه الكتاب. ولا تدزله معلومات شخصية.</i>", kb(HOME))
 
 
 @router.callback_query(F.data == "ai_chat")
@@ -66,8 +66,8 @@ async def question(message: Message, state: FSMContext, bot: Bot, user) -> None:
             answer = await ai.answer(text, picture, history)
     except ai.AIError as error:
         await message.answer(f"⚠️ {error}", reply_markup=LEAVE)
-        if error.down:
-            await tell_founder(bot, "ai", AI_DOWN)
+        if error.alert:
+            await tell_founder(bot, "ai", error.alert, every=6 * 3600)
         return
     await points.bump(user_id, "ai")
     await points.bump(user_id, "ai_total", "")

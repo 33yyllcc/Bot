@@ -4,12 +4,14 @@ import platform
 import time
 
 import psutil
-from aiogram import Dispatcher, F, Router
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import CallbackQuery
 
-from bot import clock
+from bot import ai, clock, updates
 from bot.config import config
 from bot.database import db
+from bot.filters import FOUNDER_ONLY
+from bot.people import FOUNDER
 from bot.store import store
 from bot.ui import BLUE, GREEN, HOME, RED, back, bar, btn, count, duration, esc, kb, show, toast
 
@@ -18,7 +20,7 @@ STARTED = time.monotonic()
 
 
 @router.callback_query(F.data == "owner_panel")
-async def panel(call: CallbackQuery) -> None:
+async def panel(call: CallbackQuery, role) -> None:
     active = await db.value("SELECT COUNT(*) FROM users WHERE last_active_date = ?", clock.day())
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
         [btn("📊 الأرقام", "owner_stats", BLUE), btn("🖥 السيرفر", "server_stats", BLUE)],
@@ -26,7 +28,23 @@ async def panel(call: CallbackQuery) -> None:
         [btn("➕ إضافة محاضرات وأسئلة", "admin_panel", GREEN)],
         [btn("👥 الكادر", "staff_menu", BLUE), btn("⚙️ الإعدادات", "settings_main", BLUE)],
         [btn("💾 نسخة احتياطية", "owner_backup", GREEN), btn("📤 استرجاع", "owner_restore", RED)],
-        btn("🔄 إعادة تشغيل", "owner_restart", RED), HOME))
+        [btn("⬇️ تحديث البوت", "owner_update", GREEN) if role == FOUNDER else None,
+         btn("🔄 إعادة تشغيل", "owner_restart", RED)], HOME))
+
+
+@router.callback_query(F.data == "owner_update", FOUNDER_ONLY)
+async def update(call: CallbackQuery, bot: Bot) -> None:
+    """ضغطة وحدة: ينزل الملفات والمكتبات من GitHub، يبدلها، ويخبر شنو صار."""
+    if updates.running():
+        await toast(call, "دا يتحدث هسه، ثواني ⏳", alert=True)
+        return
+    if not updates.possible():
+        await show(call, "⬇️ <b>تحديث البوت</b>\n\nهالزر يحتاج مرة وحدة بالسيرفر:\n<code>sudo bait update</code>\n\n"
+                         "وبعدها كل تحديث من هنا.", kb(back("owner_panel")))
+        return
+    await show(call, "⬇️ <b>دا أحدّث البوت…</b>\n\nأنزل الملفات والمكتبات الجديدة من GitHub. دقيقة أو أقل، "
+                     "والبوت يوگف ثواني بس من يبدّل.\nأخبرك هنا من يخلص.")
+    updates.ask(bot, call.from_user.id, call.message.message_id)
 
 
 @router.callback_query(F.data == "owner_stats")
@@ -75,6 +93,8 @@ async def server(call: CallbackQuery) -> None:
         f"🤖 البوت يشتغل من: {days}{duration(up % 1440)}", f"🗄 حجم البيانات: {size:.1f} MB",
         f"🐍 Python {platform.python_version()}",
     ]
+    if accounts := ai.status():
+        lines += ["", "<b>المساعد الذكي</b>", *accounts]
     if disk.percent > 90:
         lines += ["", "⚠️ القرص شبه ممتلئ."]
     await show(call, "\n".join(lines), kb(btn("🔄 حدّث", "server_stats", BLUE), back("owner_panel")))

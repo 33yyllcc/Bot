@@ -3,13 +3,14 @@
 import asyncio
 import contextlib
 import re
+from typing import NamedTuple
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
 
 from bot import ai
-from bot.alerts import AI_DOWN, tell_founder
+from bot.alerts import tell_founder
 from bot.broadcaster import in_background
 from bot.reader import MAX_OPTIONS, BadFile, problem, read_poll, read_text, text_of_file
 from bot.ui import BLUE, CAPTION_LIMIT, GREEN, btn, clip, esc, kb
@@ -62,33 +63,39 @@ def _messy(drafts: list[dict]) -> bool:
     return (len(drafts) >= 2 and lost > len(drafts) / 2) or any(len(item["options"]) > MAX_OPTIONS + 3 for item in drafts)
 
 
-async def _from_text(text: str) -> tuple[list[dict], bool]:
+class Read(NamedTuple):
+    drafts: list[dict]
+    by_ai: bool = False
+    note: str = ""
+
+
+async def _from_text(text: str) -> Read:
     drafts = read_text(text)
     if _messy(drafts) and ai.available():
-        return await ai.read_questions(text), True
-    return drafts, False
+        return Read(await ai.read_questions(text), by_ai=True)
+    return Read(drafts)
 
 
-async def read(bot: Bot, item: dict) -> tuple[list[dict], bool]:
-    """يرجع (الأسئلة، قراها الذكاء؟). يرمي BadFile أو AIError برسالة مفهومة."""
+async def read(bot: Bot, item: dict) -> Read:
+    """الأسئلة اللي بالرسالة. يرمي BadFile أو AIError برسالة مفهومة."""
     try:
         return await _read(bot, item)
     except ai.AIError as error:
-        if error.down:
-            await tell_founder(bot, "ai", AI_DOWN)
+        if error.alert:
+            await tell_founder(bot, "ai", error.alert, every=6 * 3600)
         raise
 
 
-async def _read(bot: Bot, item: dict) -> tuple[list[dict], bool]:
+async def _read(bot: Bot, item: dict) -> Read:
     if item["kind"] == "poll":
-        return [item["poll"]], False
+        return Read([item["poll"]])
     if item["kind"] == "text":
         return await _from_text(item["text"])
     if is_picture(item) and item["text"].strip():
-        drafts, by_ai = await _from_text(item["text"])
-        if drafts and item["kind"] == "photo":
-            drafts[0]["photo"] = item["file"]
-        return drafts, by_ai
+        found = await _from_text(item["text"])
+        if found.drafts and item["kind"] == "photo":
+            found.drafts[0]["photo"] = item["file"]
+        return found
     if item["kind"] not in ("photo", "document"):
         raise BadFile("هذا مو سؤال. دز نص، صورة، اختبار تليگرام، أو ملف Word / PDF.")
     if item["size"] > READ_ROOM:
@@ -101,9 +108,10 @@ async def _read(bot: Bot, item: dict) -> tuple[list[dict], bool]:
         raise BadFile("أقرا ملفات Word (docx) و PDF و txt والصور بس.")
     data = (await bot.download(item["file"])).read()
     if is_picture(item):
-        return await ai.read_questions(picture=data), True
+        return Read(await ai.read_questions(pictures=[data]), by_ai=True)
     if name.endswith(".pdf"):
-        return await ai.read_questions(await ai.read_pdf(data)), True
+        drafts, note = await ai.read_pdf(data)
+        return Read(drafts, by_ai=True, note=note)
     return await _from_text(text_of_file(name, data))
 
 

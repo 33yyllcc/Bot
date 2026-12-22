@@ -13,6 +13,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramConflictError, TelegramNetworkError, TelegramUnauthorizedError
 
 from bot import vault
+from bot.providers import PROVIDERS
 
 LINE = "─" * 46
 WAIT_FOR_OWNER = 180
@@ -46,14 +47,15 @@ def make_bot(token: str) -> Bot:
     return Bot(token)
 
 
-def _hidden(question: str, old: str | None, optional: bool = False) -> str:
+def _hidden(question: str, old: str | None, optional: bool = False, hint: str | None = None) -> str:
     """جواب سري: ما يبين على الشاشة، ونگول شگد وصل حتى تعرف إنه انلصق."""
-    hint = " (Enter: بدونه)" if optional else ""
-    if old:
-        hint = " (Enter: خلي القديم، و - حتى تشيله)" if optional else " (Enter: خلي القديم)"
+    if hint is None:
+        hint = " (Enter: بدونه)" if optional else ""
+        if old:
+            hint = " (Enter: خلي القديم، و - حتى تشيله)" if optional else " (Enter: خلي القديم)"
     text = getpass.getpass(f"{question}{hint}\n   ما يبين وإنت تلصق، عادي ▸ ").strip()
-    if text == "-" and optional:
-        return ""
+    if text == "-":
+        return "" if optional else text
     if text:
         print(f"   وصل {len(text)} حرف")
     return text or old or ""
@@ -66,8 +68,8 @@ async def _ask_all() -> dict[str, str]:
         owner = await _ask_owner(bot, old["FOUNDER_ID"])
     finally:
         await bot.session.close()
-    mistral = await _ask_mistral(old["MISTRAL_API_KEY"])
-    return {"BOT_TOKEN": token, "FOUNDER_ID": owner, "MISTRAL_API_KEY": mistral,
+    keys = await _ask_ai({code: old[name] for code, name in vault.AI.items() if old[name]})
+    return {"BOT_TOKEN": token, "FOUNDER_ID": owner, **{name: keys.get(code, "") for code, name in vault.AI.items()},
             "BACKUP_PASSWORD": _ask_password(old["BACKUP_PASSWORD"])}
 
 
@@ -132,28 +134,39 @@ async def _owner_by_code(bot: Bot, code: str):
     return None
 
 
-async def _ask_mistral(old: str) -> str:
-    print("\n3️⃣  المساعد الذكي (اختياري)\n   مفتاح Mistral: يجاوب الطلاب، ويقرا الأسئلة من الصور.\n"
-          "   من console.mistral.ai ← API Keys. بدونه القسم ينطفي والباقي يشتغل.")
+async def _ask_ai(old: dict[str, str]) -> dict[str, str]:
+    """مفتاح أو أكثر. البوت يعرف وحده المفتاح لمن."""
+    keys = dict(old)
+    print("\n3️⃣  المساعد الذكي (اختياري، ومجاني)\n   يجاوب الطلاب، ويقرا الأسئلة من الصور. سوّي حساب وانسخ المفتاح:")
+    for code, about in (("groq", "حوالي 200 سؤال باليوم"), ("openrouter", "50 باليوم، ويكمّل بعده")):
+        print(f"     {PROVIDERS[code].page}  ({about})")
+    print("   الأحسن الاثنين سوا: إذا واحد خلصت حصته الثاني يكمّل.")
     while True:
-        key = _hidden("   الصق المفتاح", old, optional=True)
+        have = "، ".join(PROVIDERS[code].name for code in keys)
+        key = _hidden(f"   الصق مفتاح{f'. الموجود: {have}' if have else ''}", None,
+                      hint=" (Enter: كافي، و - حتى تشيلهم)" if have else " (Enter: بدونه)")
         if not key:
-            return ""
+            return keys
+        if key == "-":
+            keys = {}
+            continue
         if re.search(r"[\s\"'\\]", key):
             print("   ⚠️ المفتاح بي مسافة أو علامة غريبة.")
             continue
-        status = await check_mistral(key)
-        if status != 401:
-            print("   ✅ المفتاح يشتغل" if status == 200 else "   ⚠️ ما گدرت أفحصه هسه، انحفظ مثل ما هو.")
-            return key
-        print("   ⚠️ Mistral ما قبل هالمفتاح.")
-        old = ""
+        code = next(code for code, provider in PROVIDERS.items() if key.startswith(provider.prefix))
+        status = await check_ai(code, key)
+        if status in (401, 403):
+            print(f"   ⚠️ {PROVIDERS[code].name} ما قبل هالمفتاح.")
+            continue
+        print(f"   ✅ {PROVIDERS[code].name} يشتغل" if status == 200 else "   ⚠️ ما گدرت أفحصه هسه، انحفظ مثل ما هو.")
+        keys[code] = key
 
 
-async def check_mistral(key: str) -> int:
+async def check_ai(code: str, key: str) -> int:
+    provider = PROVIDERS[code]
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session, session.get(
-                "https://api.mistral.ai/v1/models", headers={"Authorization": f"Bearer {key}"}) as reply:
+                provider.url + provider.check, headers={"Authorization": f"Bearer {key}"}) as reply:
             return reply.status
     except (aiohttp.ClientError, TimeoutError):
         return 0
