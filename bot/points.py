@@ -1,4 +1,4 @@
-"""النقاط، الألقاب، والأوسمة الـ 51. كل وسام إله شرط حقيقي ينقاس."""
+"""النقاط، الألقاب، والأوسمة. كل وسام إله شرط حقيقي ينقاس."""
 
 from aiogram import Bot
 
@@ -59,6 +59,9 @@ BADGES = {
     "a49": ("📨", "السفير", "صديق سجل من رابط دعوتك"),
     "a50": ("🧲", "القائد", "5 طلاب سجلوا من رابطك"),
     "a51": ("🌍", "صانع الجيل", "20 طالب سجلوا من رابطك"),
+    "a52": ("🏁", "المكمّل", "بقيت بسشن جماعي للأخير"),
+    "a53": ("🎤", "المضيف", "5 طلاب درسوا بسشن إنت فتحته"),
+    "a54": ("🏰", "جيش الـ S", "كملت سشن وصل تير S"),
     "a44": ("💎", "الثمين", "10 أوسمة"),
     "a45": ("🏅", "المتوج", "20 وسام"),
     "a46": ("🌌", "العالمي", "30 وسام"),
@@ -100,14 +103,18 @@ async def award(user_id: int, amount: int, reason: str) -> None:
         )
 
 
-async def award_study(user_id: int, minutes: int) -> int:
-    """نقاط الدراسة بحد يومي، حتى المؤقت المتروك ما يصير طريق للغش."""
+async def award_study(user_id: int, minutes: int, before: int = 0) -> int:
+    """نقاط الدراسة بحد يومي، حتى المؤقت المتروك ما يصير طريق للغش.
+
+    before: دقايق انحسبت قبل من نفس السشن، حتى الباقي من القسمة (10 دقايق من كل 25) ما يضيع بين الجولات.
+    """
     async with db.tx():
         had = await db.value(
             "SELECT SUM(amount) FROM points_log WHERE user_id = ? AND day = ? AND reason = 'study'",
             user_id, clock.day(), default=0,
         )
-        amount = min(minutes // STUDY_MINUTES_PER_POINT, STUDY_POINTS_A_DAY - had)
+        earned = (before + minutes) // STUDY_MINUTES_PER_POINT - before // STUDY_MINUTES_PER_POINT
+        amount = min(earned, STUDY_POINTS_A_DAY - had)
         await award(user_id, amount, "study")
     return max(amount, 0)
 
@@ -147,11 +154,11 @@ async def unlock(user_id: int, *badges: str) -> list[str]:
     return fresh
 
 
-async def _earned(user_id: int) -> set[str]:
-    """الأوسمة اللي تستحق من الأرقام المحفوظة."""
+async def _earned(user_id: int) -> set[str] | None:
+    """الأوسمة اللي تستحق من الأرقام المحفوظة. None: بعده ما سجل."""
     user = await db.one("SELECT * FROM users WHERE user_id = ?", user_id)
     if not user or not user["is_registered"]:
-        return set()
+        return None
     earned = set()
 
     def give(badge: str, condition) -> None:
@@ -182,6 +189,10 @@ async def _earned(user_id: int) -> set[str]:
     invited = await db.value("SELECT COUNT(*) FROM users WHERE invited_by = ? AND invite_paid = 1", user_id)
     for badge, need in (("a49", 1), ("a50", 5), ("a51", 20)):
         give(badge, invited >= need)
+    give("a52", await db.value("SELECT 1 FROM room_people WHERE user_id = ? AND finished = 1 LIMIT 1", user_id))
+    give("a53", await db.value(
+        """SELECT 1 FROM rooms WHERE host_id = ? AND kind IN ('bot', 'team') AND phase = 'done' AND people >= 5
+           LIMIT 1""", user_id))
     days = await db.value("SELECT julianday('now') - julianday(join_date) FROM users WHERE user_id = ?",
                           user_id, default=0)
     for badge, need in (("a31", 30), ("a32", 90), ("a33", 365)):
@@ -228,7 +239,10 @@ async def _earned_in_exams(user_id: int, give) -> None:
 
 async def review(user_id: int, *extra: str) -> list[str]:
     """يفتح كل وسام مستحق (وأي وسام صار بهاللحظة) ويرجع الجديد بس."""
-    fresh = await unlock(user_id, *sorted(await _earned(user_id) | set(extra), key=lambda b: int(b[1:])))
+    earned = await _earned(user_id)
+    if earned is None:
+        return []
+    fresh = await unlock(user_id, *sorted(earned | set(extra), key=lambda b: int(b[1:])))
     total = await db.value("SELECT COUNT(*) FROM user_achievements WHERE user_id = ?", user_id)
     for badge, need in (("a44", 10), ("a45", 20), ("a46", 30), ("a47", 40), ("a48", len(BADGES) - 1)):
         if total >= need:

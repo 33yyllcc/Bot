@@ -12,6 +12,8 @@ from bot.ui import SHAKE, age_on, btn, date_in, esc, kb, person_name, react, sho
 
 router = Router()
 
+DIRECT = ("s_", "c_", "k_", "m_")  # سشن، تحكمه، إعدادات كروب، قسم: تنفتح شاشتها مباشرة بدل القائمة
+LINKS = ("b_", "g_", "q_", "d_", *DIRECT)
 AGES = (10, 70)
 BAD_NAME = "⚠️ اكتب اسمك من كلمتين إلى خمس، حروف بس.\nمثال: <i>علي حسين كريم</i>"
 BAD_DATE = "⚠️ التاريخ مو واضح. اكتبه يوم/شهر/سنة، مثال: <code>15/08/2008</code>"
@@ -33,24 +35,43 @@ async def enter(event, bot: Bot, user, role: str | None, effect: str | None = No
     if not role and not checked and (missing := await membership.missing(bot, user["user_id"], fresh=True)):
         await screens.join(event, missing)
         return
-    await screens.home(event, user, role, effect)
-    await after_entry(bot, user)
+    if not goes_direct(user):
+        await screens.home(event, user, role, effect)
+    await after_entry(event, bot, user)
 
 
-async def after_entry(bot: Bot, user) -> None:
-    """بعد ما يدخل: أوسمته الجديدة، ودعوته إذا جاي من رابط شريك أو مجموعة. (اللي واگف على شاشة الاشتراك ينتظر.)"""
+def goes_direct(user) -> bool:
+    return (user["pending_link"] or "")[:2] in DIRECT
+
+
+def is_guest(user) -> bool:
+    """جاي من زر «أدخل السشن»: يدخله قبل ما يسجل، والتسجيل بعد ما يخلص."""
+    return not user["is_registered"] and (user["pending_link"] or "").startswith("s_")
+
+
+async def after_entry(event, bot: Bot, user) -> None:
+    """بعد ما يدخل: أوسمته الجديدة، والرابط اللي جاي منه إذا أكو. (اللي واگف على شاشة الاشتراك ينتظر.)"""
     await points.celebrate(bot, user["user_id"])
     await invites.settle(bot, user)
     if user["pending_link"]:
         await db.run("UPDATE users SET pending_link = NULL WHERE user_id = ?", user["user_id"])
-        await open_link(bot, user["user_id"], user["pending_link"])
+        await open_link(event, bot, user, user["pending_link"])
 
 
-async def open_link(bot: Bot, user_id: int, payload: str) -> None:
-    from bot.handlers import buddy, groups, invite  # هنا حتى ما يصير استيراد دائري
+async def open_link(event, bot: Bot, user, payload: str) -> None:
+    from bot.handlers import buddy, chat_panel, groups, invite, rooms  # هنا حتى ما يصير استيراد دائري
 
     kind, _, code = payload.partition("_")
-    if kind == "b":
+    user_id = user["user_id"]
+    if kind == "s":
+        await rooms.open_link(bot, user_id, code, event)
+    elif kind == "c":
+        await rooms.open_control(bot, user_id, code, event)
+    elif kind == "k":
+        await chat_panel.open_panel(bot, user_id, code, event)
+    elif kind == "m":
+        await rooms.menu_screen(event, bot, user_id)
+    elif kind == "b":
         await buddy.open_invite(bot, user_id, code)
     elif kind == "g":
         await groups.request_join(bot, user_id, code)
@@ -65,10 +86,10 @@ async def start(message: Message, command: CommandObject, state: FSMContext, bot
     await state.clear()
     payload = (command.args or "")[:40]
     await invites.remember(user, payload)
-    if payload[:2] in ("b_", "g_", "q_", "d_"):
+    if payload[:2] in LINKS:
         await db.run("UPDATE users SET pending_link = ? WHERE user_id = ?", payload, user["user_id"])
     user = await people.get(user["user_id"])
-    if user["is_registered"]:
+    if user["is_registered"] or is_guest(user):
         await enter(message, bot, user, role)
     else:
         await screens.welcome(message, user)
@@ -133,7 +154,7 @@ async def finish(call: CallbackQuery, state: FSMContext, bot: Bot, user, role) -
 
 @router.callback_query(F.data == "verify_final")
 async def verify(call: CallbackQuery, bot: Bot, user, role) -> None:
-    if not user["is_registered"] and not role:
+    if not user["is_registered"] and not role and not is_guest(user):
         await screens.welcome(call, user)
         return
     left = [] if role else await membership.missing(bot, user["user_id"], fresh=True)

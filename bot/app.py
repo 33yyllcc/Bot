@@ -14,11 +14,12 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 from aiogram.fsm.storage.memory import SimpleEventIsolation
+from aiogram.types import CallbackQuery
 
-from bot import backup, broadcaster, commands, scheduler, updates, vault
+from bot import backup, broadcaster, chats, commands, scheduler, updates, vault
 from bot.config import config
 from bot.database import db
-from bot.handlers import build_router
+from bot.handlers import build_router, telegram_groups
 from bot.middlewares import Answer, FreshStep, Gate, Pace, Person, Tidy
 from bot.migrate import migrate, needs_upgrade
 from bot.storage import SQLiteStorage
@@ -28,7 +29,7 @@ from bot.ui import notify
 log = logging.getLogger(__name__)
 
 # العضوية: حتى نعرف أول ما طالب يشترك بقناة، أو يحظر البوت
-UPDATES = ["message", "callback_query", "chat_member", "my_chat_member"]
+UPDATES = ["message", "callback_query", "chat_member", "my_chat_member", "inline_query", "chosen_inline_result"]
 
 
 def setup_logs() -> None:
@@ -60,7 +61,7 @@ def build_bot(**extra) -> Bot:
 def build_dispatcher() -> Dispatcher:
     dp = Dispatcher(storage=SQLiteStorage(), events_isolation=SimpleEventIsolation())
     for observer in (dp.message, dp.callback_query):
-        observer.outer_middleware(_private_only)
+        observer.outer_middleware(_by_place)
         observer.outer_middleware(Pace())
         if observer is dp.callback_query:
             observer.outer_middleware(Answer())
@@ -70,14 +71,19 @@ def build_dispatcher() -> Dispatcher:
     dp.message.middleware(Tidy())
     dp.callback_query.middleware(FreshStep())
     dp.include_router(build_router())
+    for layer in (Pace(), Answer()):
+        telegram_groups.router.callback_query.outer_middleware(layer)
     return dp
 
 
-async def _private_only(handler, event, data):
-    """البوت يشتغل بالخاص بس، مو بالگروبات."""
-    chat = event.chat if hasattr(event, "chat") else event.message and event.message.chat
-    if chat and chat.type == "private" and event.from_user and not event.from_user.is_bot:
-        return await handler(event, data)
+async def _by_place(handler, event, data):
+    """الخاص يمشي بكل طبقاته. الكروبات والبطاقات المشاركة إلها راوتر وحده بدون تسجيل. والقنوات تنترك."""
+    pressed = isinstance(event, CallbackQuery)
+    message = event.message if pressed else event
+    if message and message.chat.type == "private":
+        return await handler(event, data) if event.from_user and not event.from_user.is_bot else None
+    if (pressed and event.inline_message_id) or (message and message.chat.type in chats.GROUPS):
+        return await telegram_groups.router.propagate_event("callback_query" if pressed else "message", event, **data)
     return None
 
 
@@ -103,6 +109,7 @@ async def main() -> None:
     clock_work = asyncio.create_task(scheduler.run(bot))
     try:
         await reach_telegram(bot)
+        await chats.prepare(bot)
         await commands.for_everyone(bot)
         await broadcaster.resume(bot)
         if waiting := store.get("restart_by"):

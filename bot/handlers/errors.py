@@ -23,7 +23,9 @@ async def failed(event: ErrorEvent) -> bool:
     log.error("خطأ بالتحديث %s", update.update_id, exc_info=error)
     if not source:
         return True
-    await notify(source.bot, source.from_user.id, "😕 صار خطأ عندنا. جرب مرة ثانية، وإذا بقى خبر الإدارة.", kb(HOME))
+    message = update.message or update.callback_query.message
+    if message and message.chat.type == "private":  # بالكروب ما نزعج أحد برسالة خطأ
+        await notify(source.bot, source.from_user.id, "😕 صار خطأ عندنا. جرب مرة ثانية، وإذا بقى خبر الإدارة.", kb(HOME))
     last = traceback.extract_tb(error.__traceback__)[-1]
     where = f"{last.filename.rsplit('/', 1)[-1]}:{last.lineno}"
     await tell_founder(source.bot, f"error:{type(error).__name__}:{where}",

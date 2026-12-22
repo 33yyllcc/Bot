@@ -86,6 +86,11 @@ async def check_in(user) -> tuple[object, list[str]]:
     return await get(user["user_id"]), badges
 
 
+async def remember_link(user_id: int, payload: str) -> None:
+    """رابط ينفتح أول ما يكمل التسجيل أو الاشتراك."""
+    await db.run("UPDATE users SET pending_link = ? WHERE user_id = ?", payload, user_id)
+
+
 async def invite_code(user_id: int) -> str:
     code = await db.value("SELECT invite_code FROM users WHERE user_id = ?", user_id)
     if not code:
@@ -113,8 +118,9 @@ async def forget(user_id: int) -> None:
         await db.run("UPDATE users SET study_buddy_id = NULL WHERE study_buddy_id = ?", user_id)
         await db.run("DELETE FROM buddy_requests WHERE from_id = ? OR to_id = ?", user_id, user_id)
         await db.run("UPDATE users SET invited_by = NULL WHERE invited_by = ?", user_id)
+        await db.run("UPDATE rooms SET host_id = NULL WHERE host_id = ?", user_id)
         await db.run("DELETE FROM fsm WHERE key LIKE ?", f"%:{user_id}")
         for table in ("users", "daily_answers_log", "student_tasks", "study_timers", "study_history", "time_capsules",
                       "user_achievements", "points_log", "counters", "group_requests", "exams.scores_history",
-                      "paused_exams", "staff", "channel_joins"):
+                      "paused_exams", "staff", "channel_joins", "room_people"):
             await db.run(f"DELETE FROM {table} WHERE user_id = ?", user_id)  # أسماء ثابتة من السطر اللي فوق

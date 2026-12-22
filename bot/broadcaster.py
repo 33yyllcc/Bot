@@ -23,6 +23,7 @@ OUTAGE_WAIT = 30  # الشبكة واگعة: ننتظر ونرجع لنفس ال
 FORGET_AFTER = 47 * 3600  # تليگرام ما يحذف رسالة عدّى عليها يومين
 _tasks: set[asyncio.Task] = set()
 _active: set[int] = set()
+_next_turn = 0.0
 
 
 def in_background(work) -> asyncio.Task:
@@ -39,6 +40,14 @@ def _finished(task: asyncio.Task) -> None:
         log.error("مهمة بالخلفية وگفت", exc_info=task.exception())
 
 
+async def turn() -> None:
+    """دور بالإرسال: الإذاعة والتذكيرات والسشنات تتقاسم نفس السرعة، حتى لو اشتغلت كلها سوا."""
+    global _next_turn
+    now = time.monotonic()
+    _next_turn = max(_next_turn + 1 / A_SECOND, now)
+    await asyncio.sleep(_next_turn - now)
+
+
 async def send_paced(bot: Bot, user_ids: list[int], make, kept: list | None = None) -> dict[str, int]:
     """يدز لقائمة ناس بدفعات. make(user_id) ترجع طلب الإرسال، و kept يجمع (الطالب، اللي رجع من تليگرام).
 
@@ -51,6 +60,7 @@ async def send_paced(bot: Bot, user_ids: list[int], make, kept: list | None = No
             result = await make(user_id)
             if kept is not None:
                 kept.append((user_id, result))
+        await turn()
         return await deliver(send)
 
     for start in range(0, len(user_ids), A_SECOND):

@@ -5,9 +5,10 @@ import logging
 
 from aiogram import Bot
 
-from bot import backup, broadcaster, clock, people, study
+from bot import backup, broadcaster, clock, people, room_board, rooms, study
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
+from bot.handlers import telegram_groups
 from bot.ui import HOME, btn, count, esc, kb, notify, send_long, short_name
 
 log = logging.getLogger(__name__)
@@ -66,7 +67,6 @@ async def tidy(_: Bot) -> None:
     await broadcaster.tidy()
     await db.run("DELETE FROM counters WHERE day != '' AND day < ?", clock.day(-7))
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
-    await db.run("DELETE FROM group_sessions WHERE ends_at < ?", clock.epoch() - 7 * 86400)
 
 
 async def birthdays(bot: Bot) -> None:
@@ -114,16 +114,23 @@ async def champions(bot: Bot) -> None:
     lines = ["🏆 <b>أبطال هالأسبوع</b> 🇮🇶", ""]
     lines += [f"{medal} {esc(short_name(row['name']))} · <b>{count(row['total'], 'point')}</b>"
               for medal, row in zip("🥇🥈🥉", top, strict=False)]
+    if best := await rooms.top(7, 1):
+        tier = rooms.tier_of(best[0]["minutes"])[0]
+        lines += ["", f"👥 أقوى سشن: <b>{esc(room_board.name_of(best[0]))}</b> · {tier.icon} تير {tier.letter}"]
+    if strong := await rooms.top_chats(7, 1):
+        lines.append(f"💬 أقوى كروب: <b>{esc(strong[0]['title'])}</b> · {strong[0]['minutes']:,} دقيقة")
     lines += ["", "عاشت إيدهم 👏 الأسبوع الجديد يبدي هسه، ومكانك بيناتهم ينتظرك."]
     users = [row["user_id"] for row in await db.all(
         "SELECT user_id FROM users WHERE daily_alerts = 1 AND is_registered = 1 AND is_blocked = 0")]
     await send_paced(bot, users, lambda user_id: bot.send_message(
-        user_id, "\n".join(lines), reply_markup=kb([btn("🏆 شوف مركزك", "leaderboard_week"),
-                                                    btn("🎁 ادعُ ربعك", "invite_menu")])))
+        user_id, "\n".join(lines), reply_markup=kb(
+            btn("👥 سشن جماعي", "rooms_menu"),
+            [btn("🏆 شوف مركزك", "leaderboard_week"), btn("🎁 ادعُ ربعك", "invite_menu")])))
 
 
 JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays), (18, "capsules", capsules),
-        (19, "champions", champions), (20, "scold", scold), (21, "streaks", streaks)]
+        (19, "champions", champions), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
+        (21, "streaks", streaks)]
 
 
 async def due_jobs() -> list:
@@ -141,6 +148,8 @@ async def run(bot: Bot) -> None:
     while True:
         try:
             await study.tick(bot)
+            await room_board.tick(bot)
+            await telegram_groups.daily(bot)
             for job in await due_jobs():
                 in_background(job(bot))
         except Exception:

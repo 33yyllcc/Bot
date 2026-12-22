@@ -11,10 +11,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, FSInputFile, Message
 
-from bot import backup
+from bot import backup, chats, kept, room_board
 from bot.config import config
 from bot.filters import FOUNDER_ONLY
-from bot.handlers.board import forget_kept
 from bot.ui import RED, ask, back, btn, count, esc, kb, show, toast
 
 router = Router()
@@ -104,6 +103,7 @@ async def go(call: CallbackQuery, state: FSMContext) -> None:
         return
     finally:
         shutil.rmtree(waiting_room(), ignore_errors=True)
-    forget_kept()
+    for part in (kept, chats, room_board):  # المحفوظ بالذاكرة يخص البيانات القديمة
+        part.forget()
     await show(call, "✅ <b>رجعت البيانات.</b>\n\nنسخة اللي چان قبلها محفوظة بالسيرفر:\n"
                      f"<code>{esc(safety.name)}</code>", kb(btn("👑 لوحة المالك", "owner_panel")))

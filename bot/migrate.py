@@ -61,9 +61,6 @@ CREATE TABLE IF NOT EXISTS buddy_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT, from_id INTEGER, to_id INTEGER, status TEXT DEFAULT 'waiting', day TEXT);
 CREATE TABLE IF NOT EXISTS group_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER, user_id INTEGER, status TEXT DEFAULT 'waiting', day TEXT);
-CREATE TABLE IF NOT EXISTS group_sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER, starter_id INTEGER, study INTEGER, rest INTEGER,
-    started_at INTEGER, ends_at INTEGER, nudged INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS broadcasts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, by_id INTEGER, message_id INTEGER, ref INTEGER,
     status TEXT DEFAULT 'running', last_id INTEGER DEFAULT 0,
@@ -74,6 +71,28 @@ CREATE TABLE IF NOT EXISTS channel_joins (
 CREATE TABLE IF NOT EXISTS promos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id TEXT, title TEXT, url TEXT, goal INTEGER, joined INTEGER,
     started_at INTEGER, ended_at INTEGER, by_id INTEGER, reason TEXT);
+
+CREATE TABLE IF NOT EXISTS rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, kind TEXT, chat_id INTEGER, thread_id INTEGER,
+    team_id INTEGER, host_id INTEGER, title TEXT, topic TEXT, study INTEGER, rest INTEGER, rounds INTEGER,
+    round INTEGER DEFAULT 0, phase TEXT DEFAULT 'wait', phase_at INTEGER DEFAULT 0, ends_at INTEGER DEFAULT 0,
+    span INTEGER DEFAULT 0, held TEXT, left_s INTEGER DEFAULT 0, after_s INTEGER DEFAULT 0,
+    studied_s INTEGER DEFAULT 0, cheers INTEGER DEFAULT 0, locked INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0,
+    created_at INTEGER, began_at INTEGER, ended_at INTEGER, empty_at INTEGER,
+    reminded INTEGER DEFAULT 0, nudged INTEGER DEFAULT 0, minutes INTEGER DEFAULT 0, people INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS room_people (
+    room_id INTEGER, user_id INTEGER, name TEXT, admin INTEGER DEFAULT 0, state TEXT DEFAULT 'in',
+    joined_at INTEGER, left_at INTEGER, seen INTEGER DEFAULT 0, misses INTEGER DEFAULT 0, since INTEGER,
+    seconds INTEGER DEFAULT 0, paid INTEGER DEFAULT 0, points INTEGER DEFAULT 0, bonus INTEGER DEFAULT 0,
+    finished INTEGER DEFAULT 0, checks INTEGER DEFAULT 0, checked INTEGER DEFAULT 0, cheers INTEGER DEFAULT 0,
+    cheer_at INTEGER DEFAULT 0, goal TEXT, goal_done INTEGER DEFAULT 0, quiet INTEGER DEFAULT 0, screen INTEGER,
+    PRIMARY KEY (room_id, user_id));
+CREATE TABLE IF NOT EXISTS room_cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, chat_id INTEGER, message_id INTEGER, inline_id TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS chats (
+    chat_id INTEGER PRIMARY KEY, title TEXT, active INTEGER DEFAULT 1, hidden INTEGER DEFAULT 0, added_by INTEGER,
+    added_at INTEGER, study INTEGER DEFAULT 25, rest INTEGER DEFAULT 5, rounds INTEGER DEFAULT 4,
+    lobby INTEGER DEFAULT 2, who TEXT DEFAULT 'all', daily_at TEXT, daily_day TEXT, daily_empty INTEGER DEFAULT 0);
 """
 
 EXAMS_TABLES = """
@@ -112,7 +131,7 @@ NEW_COLUMNS = {
         "study_buddy_id": "INTEGER", "is_blocked": "INTEGER DEFAULT 0", "shields": "INTEGER DEFAULT 0",
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
         "last_place": "TEXT", "invited_by": "INTEGER", "invite_paid": "INTEGER DEFAULT 0",
-        "ref_code": "TEXT",
+        "ref_code": "TEXT", "room_mute": "INTEGER DEFAULT 0", "day_goal": "INTEGER DEFAULT 0",
     },
     "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0", "goal": "INTEGER DEFAULT 0",
                       "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
@@ -120,7 +139,6 @@ NEW_COLUMNS = {
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {
         "phase": "TEXT DEFAULT 'idle'", "started_at": "INTEGER DEFAULT 0", "ends_at": "INTEGER DEFAULT 0",
-        "group_session_id": "INTEGER",
     },
     "main.admin_dynamic_content": {"title": "TEXT"},
     "exams.scores_history": {
@@ -155,6 +173,11 @@ CREATE INDEX IF NOT EXISTS idx_points_user ON points_log(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_buddy_requests ON buddy_requests(to_id, status);
 CREATE INDEX IF NOT EXISTS idx_group_requests ON group_requests(group_id, status);
 CREATE INDEX IF NOT EXISTS idx_capsules_due ON time_capsules(is_opened, open_date);
+CREATE INDEX IF NOT EXISTS idx_rooms_phase ON rooms(phase, ends_at);
+CREATE INDEX IF NOT EXISTS idx_rooms_chat ON rooms(chat_id, ended_at);
+CREATE INDEX IF NOT EXISTS idx_rooms_ended ON rooms(ended_at);
+CREATE INDEX IF NOT EXISTS idx_room_people_user ON room_people(user_id, state);
+CREATE INDEX IF NOT EXISTS idx_room_cards ON room_cards(room_id);
 CREATE INDEX IF NOT EXISTS exams.idx_scores_user ON scores_history(user_id, target_id);
 CREATE INDEX IF NOT EXISTS exams.idx_questions_quiz ON questions(quiz_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_subject ON quizzes(subject_id);
@@ -197,6 +220,7 @@ async def migrate() -> None:
             for column, kind in columns.items():
                 if column not in present:
                     await db.run(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        await db.run("DROP TABLE IF EXISTS main.group_sessions")  # سشن الربع صار بجدول rooms
         await _script(INDEXES)
         if old_exams:
             await _upgrade_exams()

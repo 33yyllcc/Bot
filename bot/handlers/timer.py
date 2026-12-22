@@ -6,9 +6,10 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, points, study
+from bot import clock, points, rooms, study
 from bot.database import db
-from bot.ui import HOME, RED, ask, bar, btn, count, duration, kb, number_in, show, toast
+from bot.room_board import name_of
+from bot.ui import HOME, RED, ask, bar, btn, count, duration, esc, kb, number_in, show, toast
 
 router = Router()
 
@@ -20,6 +21,11 @@ class Custom(StatesGroup):
 
 async def screen(event, user_id: int) -> None:
     await points.visit(user_id, "timer")
+    if room := await rooms.of_user(user_id):  # الواحد يدرس بشي واحد
+        text = f"👥 <b>إنت هسه داخل {esc(name_of(room))}</b>\n\nدقايقك دا تنحسب هناك. تريد تدرس لوحدك؟ اطلع منه أول."
+        await show(event, text, kb(btn("▶️ أرجع للسشن", f"rp_see_{room['code']}"),
+                                   btn("🚪 أطلع منه", f"rp_out_{room['code']}", RED), HOME))
+        return
     timer = await study.timer_of(user_id)
     if not timer:
         today = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = ? AND session_date = ?",
@@ -30,7 +36,8 @@ async def screen(event, user_id: int) -> None:
         await show(event, text, kb(
             [btn(f"{icon} {work}+{rest}", f"timer_go_{work}_{rest}")
              for icon, (work, rest) in zip("🍅📚🧘", study.PRESETS, strict=True)],
-            btn("✏️ وقت على كيفي", "timer_start_custom"), HOME))
+            btn("✏️ وقت على كيفي", "timer_start_custom"),
+            [btn("👥 سشن جماعي", "rooms_menu"), HOME]))
         return
     left = max(timer["ends_at"] - clock.epoch(), 0)
     total = timer["ends_at"] - timer["started_at"] if timer["phase"] == "study" else timer["rest_minutes"] * 60
@@ -51,6 +58,9 @@ async def screen_command(message: Message, state: FSMContext, user) -> None:
 
 
 async def launch(event, bot: Bot, user_id: int, work: int, rest: int) -> None:
+    if await rooms.of_user(user_id):
+        await screen(event, user_id)
+        return
     ended = await db.value("SELECT rest_ended_at FROM users WHERE user_id = ?", user_id, default=0)
     await study.start(user_id, work, rest)
     plan = f"📖 دراسة: {count(work, 'minute')}" + (f"\n☕ ريست: {count(rest, 'minute')}" if rest else "")

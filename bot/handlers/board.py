@@ -1,19 +1,17 @@
 """لوحة الأوائل: الكل، هالأسبوع، والمجموعات. بس اللي موافق يبين، وبأول اسمين."""
 
-import time
-
 from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
 from bot import clock, groups, invites, points
 from bot.database import db
+from bot.kept import kept
 from bot.ui import HOME, btn, count, esc, kb, short_name, show
 
 router = Router()
 
-TOP, KEEP = 10, 60
+TOP = 10
 MEDALS = ("🥇", "🥈", "🥉")
-_kept: dict[str, tuple[float, list]] = {}
 
 QUERIES = {
     "all": """SELECT user_id AS id, full_name AS name, total_points AS total FROM users
@@ -34,19 +32,8 @@ QUERIES = {
 UNITS = {"invites": "invite"}
 
 
-def forget_kept() -> None:
-    _kept.clear()
-
-
 async def ranking(kind: str) -> list:
-    """النتيجة تنحفظ دقيقة، فألف طالب يفتحون اللوحة سوا ما يتعبون السيرفر."""
-    kept = _kept.get(kind)
-    if kept and time.monotonic() - kept[0] < KEEP:
-        return kept[1]
-    sql = QUERIES[kind].replace(":since", f"'{clock.day(-6)}'")
-    rows = await db.all(sql, TOP)
-    _kept[kind] = (time.monotonic(), rows)
-    return rows
+    return await kept(f"board:{kind}", lambda: db.all(QUERIES[kind].replace(":since", f"'{clock.day(-6)}'"), TOP))
 
 
 async def my_place(kind: str, user) -> str:
@@ -106,4 +93,4 @@ async def board(call: CallbackQuery, user) -> None:
              for key, name in tabs]
     action = (btn("🎁 ادعُ ربعك", "invite_menu") if kind == "invites"
               else btn("🤝 مجموعتي", "group_menu") if kind == "groups" else btn("📝 أجمع نقاط", "exams_menu"))
-    await show(call, "\n".join(lines), kb(cells[:2], cells[2:], action, HOME))
+    await show(call, "\n".join(lines), kb(cells[:2], action, cells[2:], btn("👥 توب السشنات", "rooms_top"), HOME))

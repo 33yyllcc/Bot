@@ -14,25 +14,22 @@ STUDY_RANGE = (5, 240)
 REST_RANGE = (0, 60)
 PRESETS = [(25, 5), (50, 10), (90, 20)]
 KEEP_FROM = 5  # إيقاف مبكر: كل ما فوق 5 دقايق ينحسب
-GROUP_PAUSE = 30 * 60  # بين سشن جماعي والثاني، حتى الربع ما ينزعجون
 
 
 async def timer_of(user_id: int):
     return await db.one("SELECT * FROM study_timers WHERE user_id = ? AND phase != 'idle'", user_id)
 
 
-async def start(user_id: int, study: int, rest: int, group_session: int | None = None, ends_at: int = 0) -> None:
+async def start(user_id: int, study: int, rest: int) -> None:
     """سشن جديدة. إذا چانت وحدة شغّالة، دقايقها تنحسب أول."""
     await stop(user_id)
     now = clock.epoch()
     await db.run(
-        """INSERT INTO study_timers (user_id, study_minutes, rest_minutes, phase, started_at, ends_at, group_session_id)
-           VALUES (?, ?, ?, 'study', ?, ?, ?)
+        """INSERT INTO study_timers (user_id, study_minutes, rest_minutes, phase, started_at, ends_at)
+           VALUES (?, ?, ?, 'study', ?, ?)
            ON CONFLICT(user_id) DO UPDATE SET study_minutes = excluded.study_minutes,
                rest_minutes = excluded.rest_minutes, phase = 'study', started_at = excluded.started_at,
-               ends_at = excluded.ends_at, group_session_id = excluded.group_session_id""",
-        user_id, study, rest, now, ends_at or now + study * 60, group_session,
-    )
+               ends_at = excluded.ends_at""", user_id, study, rest, now, now + study * 60)
 
 
 async def last_plan(user_id: int) -> tuple[int, int] | None:
@@ -43,12 +40,13 @@ async def last_plan(user_id: int) -> tuple[int, int] | None:
             min(max(row["rest_minutes"] or 0, REST_RANGE[0]), REST_RANGE[1]))
 
 
-async def _credit(user_id: int, minutes: int) -> int:
+async def credit(user_id: int, minutes: int, before: int = 0) -> int:
+    """يكتب الدقايق بتاريخ الطالب وينطي نقاطها. يرجع النقاط."""
     if minutes <= 0:
         return 0
     await db.run("INSERT INTO study_history (user_id, minutes_studied, session_date) VALUES (?, ?, ?)",
                  user_id, minutes, clock.day())
-    return await points.award_study(user_id, minutes)
+    return await points.award_study(user_id, minutes, before)
 
 
 def _moment_badges(started_at: int, user) -> list[str]:
@@ -78,7 +76,7 @@ async def stop(user_id: int) -> tuple[int, int]:
         minutes = (min(clock.epoch(), timer["ends_at"]) - timer["started_at"]) // 60
         if minutes < KEEP_FROM:
             return 0, 0
-        return minutes, await _credit(user_id, minutes)
+        return minutes, await credit(user_id, minutes)
 
 
 async def tick(bot: Bot) -> None:
@@ -92,7 +90,6 @@ async def tick(bot: Bot) -> None:
                 await _finish_rest(bot, timer, now)
         except Exception:
             log.exception("مؤقت الطالب %s", timer["user_id"])
-    await _nudge_groups(bot, now)
 
 
 async def _finish_study(bot: Bot, timer, now: int) -> None:
@@ -104,7 +101,7 @@ async def _finish_study(bot: Bot, timer, now: int) -> None:
             "rest" if rest else "idle", now + rest * 60, user_id, timer["ends_at"])
         if not moved.rows:
             return
-        gained = await _credit(user_id, minutes)
+        gained = await credit(user_id, minutes)
     text = f"🎉 <b>عاشت إيدك!</b>\nخلصت {count(minutes, 'minute')} دراسة بتركيز."
     if gained:
         text += f"\n⭐ +{count(gained, 'point')}"
@@ -128,52 +125,3 @@ async def _finish_rest(bot: Bot, timer, now: int) -> None:
         await db.run("UPDATE users SET rest_ended_at = ? WHERE user_id = ?", now, timer["user_id"])
     await notify(bot, timer["user_id"], "🔔 <b>خلص الريست!</b>\nنرجع نكمل؟",
                  kb(btn("🔄 يلا نكمل", "timer_restart"), btn("⏹ كافي لليوم", "timer_cancel")))
-
-
-# ---------------------------------------------------------------- السشن الجماعي
-
-async def start_group(group_id: int, user_id: int, study: int, rest: int) -> int | None:
-    """يرجع رقم السشن، أو None إذا أكو سشن قريبة."""
-    now = clock.epoch()
-    async with db.tx():
-        last = await db.one("SELECT * FROM group_sessions WHERE group_id = ? ORDER BY id DESC LIMIT 1", group_id)
-        if last and (last["ends_at"] > now or last["started_at"] + GROUP_PAUSE > now):
-            return None
-        session = await db.run(
-            """INSERT INTO group_sessions (group_id, starter_id, study, rest, started_at, ends_at)
-               VALUES (?, ?, ?, ?, ?, ?)""", group_id, user_id, study, rest, now, now + study * 60)
-        await start(user_id, study, rest, session.id)
-    return session.id
-
-
-async def running_group(group_id: int):
-    return await db.one("SELECT * FROM group_sessions WHERE group_id = ? AND ends_at > ? ORDER BY id DESC LIMIT 1",
-                        group_id, clock.epoch())
-
-
-async def join_group(session_id: int, user_id: int):
-    """اللي ينضم متأخر يخلص ويه ربعه بنفس الوقت."""
-    session = await db.one(
-        """SELECT s.* FROM group_sessions s JOIN group_members m ON m.group_id = s.group_id AND m.user_id = ?
-           WHERE s.id = ? AND s.ends_at > ?""", user_id, session_id, clock.epoch() + 60)
-    if session:
-        await start(user_id, session["study"], session["rest"], session_id, session["ends_at"])
-    return session
-
-
-async def _nudge_groups(bot: Bot, now: int) -> None:
-    """بنص السشن: تنبيه للي ما دخل من الربع (إلا اللي طافي التنبيهات)."""
-    due = await db.all(
-        """SELECT * FROM group_sessions WHERE nudged = 0 AND ends_at > ? AND (started_at + ends_at) / 2 <= ?""",
-        now, now)
-    for session in due:
-        await db.run("UPDATE group_sessions SET nudged = 1 WHERE id = ?", session["id"])
-        lazy = await db.all(
-            """SELECT u.user_id FROM group_members m JOIN users u ON u.user_id = m.user_id
-               LEFT JOIN study_timers t ON t.user_id = u.user_id AND t.phase != 'idle'
-               WHERE m.group_id = ? AND u.daily_alerts = 1 AND u.is_blocked = 0 AND t.user_id IS NULL""",
-            session["group_id"])
-        for row in lazy:
-            await notify(bot, row["user_id"],
-                         "👀 <b>يا كسول!</b>\nربعك صارلهم فترة يدرسون وإنت بعدك تتصفح. گوم افتح كتابك 😠📚",
-                         kb(btn("✅ أنضم وياهم", f"gs_join_{session['id']}")))

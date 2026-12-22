@@ -1,6 +1,7 @@
 """الدعوات: كل طالب إله رابط. اللي يسجل منه ويدخل البوت ينحسب لصاحب الرابط، وثنينهم ياخذون نقاط.
 
-الرابط بي كود صاحبه (عشوائي، مو رقم حسابه): r_ دعوة، q_ تحدي بامتحان، d_ تحدي اليوم. ورابط الشريك b_ هم ينحسب دعوة.
+الرابط بي كود صاحبه (عشوائي، مو رقم حسابه): r_ دعوة، q_ تحدي بامتحان، d_ تحدي اليوم. ورابط الشريك b_ وبطاقة السشن s_
+هم ينحسبون دعوة لصاحبهم.
 الدعوة تنحسب مرة وحدة، لطالب جديد بس، وبعد ما يكمل التسجيل ويعبر الاشتراك.
 """
 
@@ -49,6 +50,9 @@ async def _host(payload: str) -> int | None:
     kind, _, rest = payload.partition("_")
     if kind == "b":
         return await db.value("SELECT user_id FROM users WHERE invite_code = ? AND is_registered = 1", rest)
+    if kind == "s":  # رابط سشن: الدعوة لصاحبه
+        return await db.value("""SELECT u.user_id FROM rooms r JOIN users u ON u.user_id = r.host_id
+                                 WHERE r.code = ? AND u.is_registered = 1""", rest.upper())
     if kind in ("r", "d", "q"):
         return await user_of(rest.rsplit("_", 1)[-1])
     return None

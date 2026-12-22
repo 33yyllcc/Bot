@@ -38,14 +38,15 @@ def admin_buttons() -> set[str]:
 
 
 async def crawl(phone, avoid=()) -> set[str]:
-    """يمشي على كل زر يطلعله، زر زر، ويتأكد كل واحد إله جواب."""
+    """يمشي على كل زر يطلعله، زر زر، ويتأكد كل واحد إله جواب. كود السشن يتغير بكل سشن، فزره ينحسب مرة وحدة."""
     await phone.say("/menu")
     seen, queue = set(), [b.callback_data for b in phone.buttons() if b.callback_data]
     while queue:
         data = queue.pop(0)
-        if data in seen or data.startswith(tuple(avoid)):
+        shape = re.sub(r"(?<=_)[A-Z0-9]{8}(?=_|$)", "*", data)
+        if shape in seen or data.startswith(tuple(avoid)):
             continue
-        seen.add(data)
+        seen.add(shape)
         calls = len(phone.world.tg.calls)
         before = len(phone.alerts)
         await phone.press(data)

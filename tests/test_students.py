@@ -1,6 +1,7 @@
 """طريق الطالب: تسجيل، امتحان، تحدي، سشن، مهام، شريك، مجموعة، حساب."""
 
 import random
+from pathlib import Path
 
 import pytest
 from aiogram import types as t
@@ -298,12 +299,40 @@ async def test_group_join_needs_the_owner(world, ali):
     await ali.tap("أقبله")
     assert await db.value("SELECT COUNT(*) FROM group_members") == 2
     assert "أبطال" in await sara.press("group_menu")
+
+
+async def test_group_session(world, ali, hands):
+    await make_group(world, ali)
+    sara = world.phone(11, username="sara")
+    await ali.tap("أقبله")
+    omar = await world.phone(12).register("عمر خالد حسن")
+    await db.run("INSERT INTO group_members (group_id, user_id) VALUES (1, 12)")
     await ali.press("gs_new")
     await ali.tap("50/10")
     await world.settle()
-    await sara.tap("أنضم")
-    assert "انضميت" in sara.screen
-    assert await db.value("SELECT COUNT(*) FROM study_timers WHERE phase = 'study'") == 2
+    assert "جاهز: سشن أبطال" in ali.screen and "فتح سشن" in sara.screen and "فتح سشن" in omar.screen
+    await sara.tap("أدخل السشن")
+    assert "دخلت السشن" in sara.screen
+    assert "أدخل السشن الشغّال" in str([b.text for b in await opened(sara, "group_menu")])
+    hands(2)
+    await world.tick()  # يبدي وحده
+    assert "بدا السشن" in ali.screen and "بدا السشن" in sara.screen
+    hands(26)
+    await world.tick()  # نص الجولة: تنبيه للي ما دخل بس
+    assert "يا كسول" in omar.screen and "يا كسول" not in ali.everything() + sara.everything()
+    await omar.tap("أدخل وياهم")
+    assert "دخلت السشن" in omar.screen
+    await omar.press("gs_new")  # أكو سشن: يدخله، ما يفتح ثاني
+    assert await db.value("SELECT COUNT(*) FROM rooms") == 1
+    await sara.press(f"rm_ctl_{await db.value('SELECT code FROM rooms')}")
+    assert "لصاحب السشن" in sara.alerts[-1]
+    await sara.press("gs_join_5")  # زر من نسخة قديمة
+    assert "هالسشن خلص" in sara.alerts[-1]
+
+
+async def opened(phone, data: str) -> list:
+    await phone.press(data)
+    return phone.buttons()
 
 
 async def test_strangers_see_no_member_card(world, ali):
@@ -366,8 +395,9 @@ async def test_board_shows_only_who_agreed(world, ali):
 
 async def test_every_badge_has_a_rule(world, ali):
     await points.review(10)
-    assert len(points.BADGES) == 51
-    assert "من 51" in await ali.press("view_achievements_all")
+    code = "\n".join(path.read_text(encoding="utf-8") for path in Path(points.__file__).parent.rglob("*.py"))
+    assert not [badge for badge in points.BADGES if code.count(f'"{badge}"') < 2]  # مذكور بمكان ثاني غير القائمة
+    assert f"من {len(points.BADGES)}" in await ali.press("view_achievements_all")
     assert "حصادك" in await ali.press("view_weekly")
 
 

@@ -6,7 +6,8 @@ import html
 import logging
 import re
 from contextvars import ContextVar
-from datetime import date
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from aiogram import Bot
@@ -19,8 +20,16 @@ from aiogram.exceptions import (
 )
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReactionTypeEmoji
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    ReactionTypeEmoji,
+    SwitchInlineQueryChosenChat,
+)
 
+from bot import clock
 from bot.database import db
 
 log = logging.getLogger(__name__)
@@ -58,6 +67,10 @@ _FORMS = {
     "message": ("رسالة وحدة", "رسالتين", "رسائل", "رسالة"),
     "item": ("شي واحد", "شيئين", "أشياء", "شي"),
     "invite": ("دعوة وحدة", "دعوتين", "دعوات", "دعوة"),
+    "round": ("جولة وحدة", "جولتين", "جولات", "جولة"),
+    "session": ("سشن واحد", "سشنين", "سشنات", "سشن"),
+    "card": ("بطاقة وحدة", "بطاقتين", "بطاقات", "بطاقة"),
+    "mistake": ("غلطة وحدة", "غلطتين", "غلطات", "غلطة"),
 }
 
 
@@ -84,6 +97,22 @@ def bar(part: float, whole: float, width: int = 10) -> str:
     share = 0 if whole <= 0 else max(0.0, min(1.0, part / whole))
     full = round(share * width)
     return "▰" * full + "▱" * (width - full)
+
+
+def hour_text(epoch: int) -> str:
+    """8:45 م"""
+    moment = datetime.fromtimestamp(epoch, clock.BAGHDAD)
+    return f"{moment.hour % 12 or 12}:{moment.minute:02d} {'ص' if moment.hour < 12 else 'م'}"
+
+
+def hour_tag(epoch: int) -> str:
+    """الوقت مثل ما يبين بتلفون اللي يقرا (حتى لو برا العراق). التطبيقات القديمة تعرض وقت بغداد."""
+    return f'<tg-time unix="{epoch}" format="t">{hour_text(epoch)}</tg-time>'
+
+
+def live_tag(epoch: int) -> str:
+    """«بعد 12 دقيقة»: تليگرام يحسبها وحده وقت القراءة، فالرسالة ما تعتگ. التطبيقات القديمة تعرض الساعة."""
+    return f'<tg-time unix="{epoch}" format="r">الساعة {hour_text(epoch)}</tg-time>'
 
 
 def short_name(full_name: str | None, fallback: str = "طالب") -> str:
@@ -129,6 +158,30 @@ def number_in(text: str, low: int, high: int) -> int | None:
         return None
     value = int(text)
     return value if low <= value <= high else None
+
+
+_MORNING = ("ص", "الصبح", "الفجر", "الضحى", "am")
+_EVENING = ("م", "الظهر", "العصر", "المغرب", "العشا", "الليل", "بالليل", "pm")
+
+
+def time_in(text: str) -> int | None:
+    """وقت من كلام: 8 أو 8:30 أو 20:15 أو «8 م» أو «7:30 الصبح». يرجع أقرب مرة جاية (بدون ص/م: أقرب وحدة منهن)."""
+    match = re.fullmatch(r"(?:الساعة |الساعه )?(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(\S+)?",
+                         text.strip().translate(_ARABIC_DIGITS))
+    if not match:
+        return None
+    hour, minute, word = int(match[1]), int(match[2] or 0), (match[3] or "").lower()
+    morning = word in _MORNING or word.startswith("صباح")
+    evening = word in _EVENING or word.startswith("مساء")
+    if hour > 23 or minute > 59 or (word and not morning and not evening):
+        return None
+    if morning or evening:
+        hours = [hour % 12 + (12 if evening else 0)]
+    else:
+        hours = [hour] if hour > 12 or hour == 0 else [hour % 12, hour % 12 + 12]
+    now = clock.now()
+    moments = [now.replace(hour=one, minute=minute, second=0, microsecond=0) for one in hours]
+    return int(min(one if one > now else one + timedelta(days=1) for one in moments).timestamp())
 
 
 def date_in(text: str) -> date | None:
@@ -214,6 +267,12 @@ def link(text: str, url: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=clip(text, 60), url=url)
 
 
+def choose_chat(text: str, query: str) -> InlineKeyboardButton:
+    """يفتح قائمة المحادثات والكروبات، وبالمختارة تنكتب بطاقة البوت جاهزة للإرسال (يحتاج الوضع المضمّن)."""
+    return InlineKeyboardButton(text=clip(text, 60), switch_inline_query_chosen_chat=SwitchInlineQueryChosenChat(
+        query=query, allow_user_chats=True, allow_group_chats=True, allow_channel_chats=True))
+
+
 def fixed(button: InlineKeyboardButton, style: str | None) -> Painted:
     return Painted(**button.model_dump(exclude_none=True) | {"style": style})
 
@@ -253,6 +312,21 @@ async def toast(call: CallbackQuery, text: str | None = None, alert: bool = Fals
         seen.append(True)
     with contextlib.suppress(TelegramBadRequest):  # الضغطة قديمة، تليگرام ما يقبل جوابها
         await call.answer(clip(text, 190) if text else None, show_alert=alert)
+
+
+async def send_to(call: CallbackQuery, url: str) -> None:
+    """الضغطة تفتح رابط (مثل البوت بالخاص) بدل التنبيه."""
+    seen = _answered.get()
+    if seen is not None:
+        if seen:
+            return
+        seen.append(True)
+    try:
+        await call.answer(url=url)
+    except TelegramBadRequest as error:
+        log.warning("الرابط ما انفتح من الضغطة: %s", error)
+        with contextlib.suppress(TelegramBadRequest):
+            await call.answer(f"افتح البوت من هنا: {url}"[:190], show_alert=True)
 
 
 # حركات تليگرام اللي تطلع ويه الرسالة الجديدة (قصاصات، نار، گلب…). كل حركة إلها رقم، وإذا أكثر من رقم نجربهم بالترتيب.
@@ -377,6 +451,14 @@ async def deliver(send) -> str:
         except (TelegramNetworkError, TelegramServerError):
             await asyncio.sleep(1 + attempt)
     return "failed"
+
+
+class Inbox:
+    """خاص الطالب لما ماكو ضغطة ولا رسالة نجاوبها (مثلاً: اشترك بالقناة فندخله وحدنا)."""
+
+    def __init__(self, bot: Bot, user) -> None:
+        self.bot = bot
+        self.chat = self.from_user = SimpleNamespace(id=user["user_id"], first_name=user["first_name"])
 
 
 async def notify(bot: Bot, user_id: int, text: str, markup=None, effect: str | None = None) -> bool:

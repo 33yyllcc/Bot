@@ -4,8 +4,9 @@ from datetime import date
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot import clock, invites, membership, paused, people, points
+from bot import clock, invites, membership, paused, people, points, rooms
 from bot.database import db
+from bot.room_board import name_of
 from bot.store import store
 from bot.texts import HOME as HOME_TEXT
 from bot.texts import JOIN, QUOTE, WELCOME
@@ -73,6 +74,10 @@ async def status_lines(user) -> str:
     lines.append(f"{flames} ستريك: <b>{count(streak, 'day')}</b>   ⭐ <b>{count(user['total_points'] or 0, 'point')}</b>")
     lines.append(f"🎖 {points.title_of(user['total_points'] or 0)[0]}")
     timer = await db.one("SELECT * FROM study_timers WHERE user_id = ? AND phase != 'idle'", user_id)
+    if room := await rooms.of_user(user_id):
+        phase = {"wait": "ينتظر البداية", "paused": "واگف شوية", "study": "📖 دراسة", "rest": "☕ استراحة"}[room["phase"]]
+        left = f"، باقي {count(-(-rooms.left_of(room) // 60), 'minute')}" if room["phase"] in ("study", "rest") else ""
+        lines.append(f"👥 {esc(name_of(room))}: {phase}{left}")
     if timer:
         left = max(timer["ends_at"] - clock.epoch(), 0) // 60 + 1
         name = "📖 تدرس هسه" if timer["phase"] == "study" else "☕ بالريست"
@@ -115,20 +120,23 @@ async def unanswered_daily(user_id: int):
 
 async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     waiting = await unanswered_daily(user["user_id"])
-    exam = await paused.waiting(user["user_id"])
+    exam, room = await paused.waiting(user["user_id"]), await rooms.of_user(user["user_id"])
     daily = btn("⭐ تحدي اليوم ينتظرك" if waiting else "⭐ تحدي اليوم", "daily_open")
     about = btn("ℹ️ عن البوت", "about_bot")
     return kb(
+        btn(f"▶️ ارجع: {name_of(room)}", f"rp_see_{room['code']}") if room else None,
         btn(f"▶️ كمّل: {exam['name']}", "exam_resume") if exam else None,
         *await dynamic_rows(0),
         [btn("📚 المحاضرات", "lectures_menu"), btn("✍️ الامتحانات", "exams_menu")],
         daily,
-        [btn("⏱ سشن دراسي", "timer_menu"), btn("✅ مهامي", "todo_menu")],
-        [btn("🤝 ربعي", "partner_menu"), btn("🏆 الأوائل", "leaderboard")],
+        [btn("👥 سشن جماعي", "rooms_menu"), btn("⏱ سشن لوحدي", "timer_menu")],
         btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"),
-        [btn("👤 حسابي", "my_account"), btn("✉️ كبسولة الزمن", "capsule_menu")],
-        [btn("🎧 أجواء دراسية", "study_vibes"), btn("⚙️ الإعدادات", "settings_menu")],
-        fixed(about, colour) if (colour := store.get("about_color")) else about,
+        [btn("🤝 ربعي", "partner_menu"), btn("✅ مهامي", "todo_menu")],
+        btn("🏆 الأوائل", "leaderboard"),
+        [btn("👤 حسابي", "my_account"), btn("🎧 أجواء دراسية", "study_vibes")],
+        btn("✉️ كبسولة الزمن", "capsule_menu"),
+        [btn("⚙️ الإعدادات", "settings_menu"),
+         fixed(about, colour) if (colour := store.get("about_color")) else about],
         [btn("🛠 لوحة الإدارة", "admin_panel") if role else None,
          btn("👑 لوحة المالك", "owner_panel") if role in (people.FOUNDER, people.OWNER) else None],
     )

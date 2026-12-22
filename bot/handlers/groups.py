@@ -1,4 +1,4 @@
-"""المجموعة الدراسية: إنشاء، انضمام بموافقة صاحبها، سشن جماعي، وترتيب الربع."""
+"""المجموعة الدراسية بالبوت: إنشاء، انضمام بموافقة صاحبها، سشن إلها، وترتيب الربع."""
 
 from urllib.parse import quote
 
@@ -7,15 +7,19 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, groups, people, study
+from bot import clock, groups, people, rooms
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
 from bot.handlers.buddy import card
-from bot.ui import HOME, RED, ask, back, btn, count, duration, esc, kb, link, notify, short_name, show, toast
+from bot.handlers.rooms import enter, share_screen
+from bot.room_board import plan_text
+from bot.ui import HOME, RED, ask, back, btn, clip, count, duration, esc, kb, link, notify, short_name, show, toast
 
 router = Router()
 
 NAME_LENGTH = 40
+TEAM_WAIT = 120  # ثانية: يلحگون الربع يدخلون
+TELL_EVERY = 30 * 60  # خبر السشن للربع، مو أكثر من مرة كل نص ساعة
 JOIN_REPLIES = {
     "missing": "الكود غلط. تأكد منه ويه صديقك.",
     "inside": "إنت أصلاً بهالمجموعة.",
@@ -45,7 +49,9 @@ async def screen(event, bot: Bot, user_id: int) -> None:
                       back("partner_menu")))
         return
     members = await db.all(
-        """SELECT u.user_id, u.full_name, u.first_name, u.total_points, (t.phase = 'study') AS busy,
+        """SELECT u.user_id, u.full_name, u.first_name, u.total_points,
+               (t.phase = 'study' OR EXISTS (SELECT 1 FROM room_people p JOIN rooms r ON r.id = p.room_id
+                   WHERE p.user_id = u.user_id AND p.state = 'in' AND r.phase = 'study')) AS busy,
                COALESCE((SELECT SUM(minutes_studied) FROM study_history h
                          WHERE h.user_id = u.user_id AND h.session_date >= ?), 0) AS week
            FROM group_members m JOIN users u ON u.user_id = m.user_id
@@ -62,12 +68,12 @@ async def screen(event, bot: Bot, user_id: int) -> None:
         lines.append(f"{mark} {name}{' 📖' if member['busy'] else ''} · {count(member['total_points'] or 0, 'point')}")
     if len(members) > 10:
         lines.append(f"<i>وياهم {count(len(members) - 10, 'member')}</i>")
-    running = await study.running_group(group["id"])
+    running = await rooms.of_team(group["id"])
     me = await bot.me()
     url = f"https://t.me/{me.username}?start=g_{group['group_code']}"
     await show(event, "\n".join(lines), kb(
-        btn("✅ أنضم للسشن الشغّالة", f"gs_join_{running['id']}") if running
-        else btn("🚀 سشن جماعي", "gs_new"),
+        btn("✅ أدخل السشن الشغّال", f"rp_in_{running['code']}") if running
+        else btn("🚀 سشن للمجموعة", "gs_new"),
         link("📤 ادعي ربعك", f"https://t.me/share/url?url={quote(url)}&text={quote('انضم لمجموعتنا ببيت السادس 📚')}"),
         [btn("👤 الأعضاء", "group_people"), btn("✏️ الاسم", "group_rename") if owner else None],
         btn("🚪 أطلع من المجموعة", "group_leave", RED), back("partner_menu")))
@@ -211,46 +217,46 @@ async def remove(call: CallbackQuery, bot: Bot, user) -> None:
     await screen(call, bot, user["user_id"])
 
 
-# ---------------------------------------------------------------- السشن الجماعي
+# ---------------------------------------------------------------- سشن المجموعة
 
 @router.callback_query(F.data == "gs_new")
-async def choose_plan(call: CallbackQuery) -> None:
-    await show(call, "🚀 <b>سشن جماعي</b>\n\nاختار الوقت، وربعك يوصلهم إشعار ينضمون.",
-               kb([btn(f"{work}/{rest}", f"gs_go_{work}_{rest}") for work, rest in study.PRESETS],
-                  back("group_menu")))
-
-
-@router.callback_query(F.data.regexp(r"^gs_go_\d+_\d+$"))
-async def launch(call: CallbackQuery, bot: Bot, user) -> None:
-    work, rest = (int(part) for part in call.data.split("_")[2:])
+async def choose_plan(call: CallbackQuery, bot: Bot, user) -> None:
     group = await groups.group_of(user["user_id"])
-    if not group or (work, rest) not in study.PRESETS:
+    if not group:
         await screen(call, bot, user["user_id"])
+    elif running := await rooms.of_team(group["id"]):
+        await enter(call, bot, running, user, clip(call.from_user.first_name, 20))
+    else:
+        cells = [btn(f"{icon} {work}/{rest} × {rounds}", f"gs_go_{work}_{rest}_{rounds}")
+                 for icon, (work, rest, rounds) in zip("🍅📚🔥🧘", rooms.PLANS, strict=True)]
+        await show(call, "🚀 <b>سشن للمجموعة</b>\n\nاختار الخطة: دقايق الدراسة / الاستراحة × عدد الجولات.\n"
+                         "ربعك يوصلهم خبر، ويبدي وحده بعد دقيقتين.", kb(cells[:2], cells[2:], back("group_menu")))
+
+
+@router.callback_query(F.data.regexp(r"^gs_go_\d+_\d+_\d+$"))
+async def launch(call: CallbackQuery, bot: Bot, user) -> None:
+    plan, user_id = tuple(int(part) for part in call.data.split("_")[2:]), user["user_id"]
+    group = await groups.group_of(user_id)
+    if not group or plan not in rooms.PLANS or await rooms.of_team(group["id"]):
+        await choose_plan(call, bot, user)
         return
-    session_id = await study.start_group(group["id"], user["user_id"], work, rest)
-    if not session_id:
-        await toast(call, "أكو سشن قريبة. انضم إلها أو انتظر شوية.", alert=True)
-        await screen(call, bot, user["user_id"])
+    told = await db.value("SELECT MAX(created_at) FROM rooms WHERE team_id = ?", group["id"], default=0)
+    room = await rooms.create(user_id, group["name"], plan, "team", team_id=group["id"], wait_s=TEAM_WAIT)
+    await rooms.join(room["id"], user_id, clip(call.from_user.first_name, 20))
+    await share_screen(call, bot, await rooms.by_id(room["id"]), user_id, fresh=True)
+    if clock.epoch() - told < TELL_EVERY:  # توهم وصلهم خبر عن سشن قبله: ما نزعجهم
         return
-    await show(call, f"🚀 <b>بدت السشن الجماعية!</b>\n\n📖 {count(work, 'minute')} دراسة، وبعدها "
-                     f"{count(rest, 'minute')} ريست.\nوصل خبر لربعك.",
-               kb(btn("⏳ شگد باقي؟", "timer_menu"), HOME))
     others = [row["user_id"] for row in await db.all(
         """SELECT u.user_id FROM group_members m JOIN users u ON u.user_id = m.user_id
-           WHERE m.group_id = ? AND u.user_id != ? AND u.is_blocked = 0 AND u.daily_alerts = 1""",
-        group["id"], user["user_id"])]
-    text = (f"🔥 <b>سشن جماعي!</b>\n\n<b>{esc(short_name(user['full_name']))}</b> بدا يدرس "
-            f"{count(work, 'minute')}. تنضم؟")
-    markup = kb(btn("✅ أنضم", f"gs_join_{session_id}"))
-    in_background(send_paced(bot, others, lambda user_id: bot.send_message(user_id, text, reply_markup=markup)))
+           WHERE m.group_id = ? AND u.user_id != ? AND u.is_blocked = 0 AND u.daily_alerts = 1""", group["id"], user_id)]
+    text = (f"🔥 <b>سشن جماعي!</b>\n\n<b>{esc(short_name(user['full_name']))}</b> فتح سشن لـ «{esc(group['name'])}»: "
+            f"{plan_text(*plan)}.\nيبدي بعد دقيقتين. تدخل؟")
+    markup = kb(btn("🙋 أدخل السشن", f"rp_in_{room['code']}"))
+    in_background(send_paced(bot, others, lambda uid: bot.send_message(uid, text, reply_markup=markup)))
 
 
-@router.callback_query(F.data.regexp(r"^gs_join_\d+$"))
-async def join_session(call: CallbackQuery, user) -> None:
-    session = await study.join_group(int(call.data.rsplit("_", 1)[1]), user["user_id"])
-    if not session:
-        await toast(call, "خلصت هالسشن. ابدي وحدة جديدة.", alert=True)
-        return
-    left = (session["ends_at"] - clock.epoch()) // 60 + 1
-    await show(call, f"🚀 <b>انضميت!</b>\n\nتخلصون سوا بعد {count(left, 'minute')}. ركّز ولا تخذل ربعك.",
-               kb(btn("⏳ شگد باقي؟", "timer_menu"), HOME))
+@router.callback_query(F.data.regexp(r"^gs_(join_\d+|go_\d+_\d+)$"))
+async def old_button(call: CallbackQuery, bot: Bot, user) -> None:
+    """أزرار برسائل قبل التحديث."""
+    await toast(call, "هالسشن خلص. ابدوا واحد جديد 👇", alert=True)
+    await screen(call, bot, user["user_id"])

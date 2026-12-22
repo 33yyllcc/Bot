@@ -15,6 +15,7 @@ from bot.handlers.admin import (
     promo,
     questions,
     quick,
+    sessions,
     setup,
     staff,
     tree,
@@ -27,7 +28,8 @@ def build_admin() -> Router:
     for router, who in ((owners, OWNERS), (team, STAFF)):
         router.message.filter(who)
         router.callback_query.filter(who)
-    owners.include_routers(panel.router, setup.router, promo.router, broadcast.router, staff.router, data.router)
+    owners.include_routers(panel.router, setup.router, promo.router, sessions.router, broadcast.router, staff.router,
+                           data.router)
     team.include_routers(tree.router, where.router, lectures.router, questions.router, daily.router, buttons.router,
                          mood.router, pack.router, quick.router)
     root.include_routers(owners, team)

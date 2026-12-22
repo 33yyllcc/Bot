@@ -78,12 +78,19 @@ class Gate(BaseMiddleware):
         user = data["user"]
         if data["role"] or self._open(event, data.get("raw_state")):
             return await handler(event, data)
-        if not user["is_registered"]:
+        if not user["is_registered"] and not self._inside_room(event, data.get("raw_state")):
             return await screens.welcome(event, user)
         missing = await membership.missing(data["bot"], user["user_id"])
         if missing:
+            if isinstance(event, CallbackQuery) and (event.data or "").startswith("rp_in_"):
+                await people.remember_link(user["user_id"], f"s_{event.data[6:]}")  # يدخل السشن أول ما يشترك
             return await screens.join(event, missing)
         return await handler(event, data)
+
+    @staticmethod
+    def _inside_room(event, state: str | None) -> bool:
+        """جاي من كروب وبعده ما سجل: شاشة السشن تشتغل عنده، والباقي بعد التسجيل."""
+        return (event.data or "").startswith("rp_") if isinstance(event, CallbackQuery) else state == "Room:goal"
 
     @staticmethod
     def _open(event, state: str | None) -> bool:

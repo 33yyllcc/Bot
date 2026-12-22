@@ -18,17 +18,22 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, clock, membership, ui
+from bot import alerts, app, broadcaster, chats, clock, kept, membership, room_board, ui
 from bot.config import config
 from bot.database import db
-from bot.handlers import board
+from bot.handlers import telegram_groups
 from bot.handlers.admin.intake import Board
 from bot.middlewares import Pace
 from bot.ui import Painted
 
 FOUNDER = 1
-TAGS = {"b", "i", "u", "s", "code", "pre", "a", "blockquote", "tg-spoiler"}
+TAGS = {"b", "i", "u", "s", "code", "pre", "a", "blockquote", "tg-spoiler", "tg-time"}
 BOT_USER = t.User(id=999, is_bot=True, first_name="بيت السادس", username="bait_test_bot")
+BOT_INFO = {"id": 999, "is_bot": True, "first_name": "بيت السادس", "username": "bait_test_bot", "can_join_groups": True,
+            "can_read_all_group_messages": True, "supports_inline_queries": True, "supports_guest_queries": False,
+            "needs_inline_query_location": False, "can_connect_to_business": False, "has_main_web_app": False,
+            "has_topics_enabled": False, "allows_users_to_create_topics": False, "has_topic_sidebar": False,
+            "can_manage_bots": False, "supports_join_request_queries": False}
 
 
 def html_problem(text: str) -> str | None:
@@ -39,6 +44,8 @@ def html_problem(text: str) -> str | None:
             return f"can't parse entities: unsupported tag {part[0][:30]!r}"
         if tag == "a" and not closing and not re.fullmatch(r' href="[^"]+"', rest):
             return "can't parse entities: bad link"
+        if tag == "tg-time" and not closing and not re.fullmatch(r' unix="\d{9,10}" format="(r|w?[dD]?[tT]?)"', rest):
+            return "can't parse entities: bad date"
         if not closing:
             opened.append(tag)
         elif not opened or opened.pop() != tag:
@@ -73,6 +80,11 @@ class FakeTelegram(BaseSession):
         self.effects: dict[int, str] = {}  # الرسالة ← الحركة اللي وصلت وياها
         self.bad_effects: set[str] = set()
         self.silent: set[int] = set()
+        self.groups: dict[int, dict] = {}  # كروبات تليگرام: العنوان والأدمنية
+        self.opened: dict[int, list[str]] = {}  # روابط انفتحت من ضغطات
+        self.inline: dict[str, tuple] = {}  # البطاقات اللي انشاركت
+        self.inline_answers: list = []
+        self.info: dict = {}
 
     async def close(self) -> None:
         pass
@@ -110,7 +122,29 @@ class FakeTelegram(BaseSession):
                 refuse("BUTTON_STYLE_INVALID")
 
         if name == "GetMe":
-            return BOT_USER
+            return t.BotFullInfo(**BOT_INFO | self.info)
+        if name == "SetMySettings":
+            self.info |= {key: value for key, value in method.model_dump(exclude_none=True).items() if key in BOT_INFO}
+            return True
+        if name == "GetChatAdministrators":
+            if int(method.chat_id) not in self.groups:
+                refuse("chat not found")
+            return [t.ChatMemberOwner(user=t.User(id=one, is_bot=False, first_name="x"), is_anonymous=False)
+                    for one in self.groups[int(method.chat_id)]["admins"]]
+        if name == "AnswerInlineQuery":
+            self.inline_answers.append(method)
+            for result in method.results:
+                colours_of(result.reply_markup)
+                if problem := html_problem(result.input_message_content.message_text):
+                    refuse(problem)
+            return True
+        if name == "EditMessageText" and method.inline_message_id:
+            if self.inline.get(method.inline_message_id) == (text, markup):
+                refuse("message is not modified")
+            if method.inline_message_id not in self.inline:
+                refuse("MESSAGE_ID_INVALID")
+            self.inline[method.inline_message_id] = (text, markup)
+            return True
         effect = getattr(method, "message_effect_id", None)
         if effect and (effect in self.bad_effects or not effect.isdigit()):
             refuse("EFFECT_ID_INVALID")
@@ -143,6 +177,10 @@ class FakeTelegram(BaseSession):
         if name == "GetFile":
             return t.File(file_id=method.file_id, file_unique_id="u", file_path=method.file_id)
         if name == "AnswerCallbackQuery":
+            if len(method.text or "") > 200:
+                refuse("MESSAGE_TOO_LONG")
+            if method.url:
+                self.opened.setdefault(int(method.callback_query_id.split(":")[0]), []).append(method.url)
             if method.text:
                 self.alerts.setdefault(int(method.callback_query_id.split(":")[0]), []).append(method.text)
             return True
@@ -158,6 +196,10 @@ class FakeTelegram(BaseSession):
 
     def _member(self, method, refuse):
         channel = str(method.chat_id)
+        group = self.groups.get(int(channel) if channel.lstrip("-").isdigit() else 0)
+        if group and method.user_id == BOT_USER.id:
+            return (t.ChatMemberOwner if BOT_USER.id in group["admins"] else t.ChatMemberMember)(
+                user=BOT_USER, **({"is_anonymous": False} if BOT_USER.id in group["admins"] else {}))
         if channel in self.broken_channels or (channel not in self.members and channel != "-100"):
             refuse("member list is inaccessible")
         user = t.User(id=method.user_id, is_bot=method.user_id == BOT_USER.id, first_name="x")
@@ -168,8 +210,22 @@ class FakeTelegram(BaseSession):
         inside = method.user_id in self.members.get(channel, set())
         return t.ChatMemberMember(user=user) if inside else t.ChatMemberLeft(user=user)
 
+    def _poll(self, method, number: int) -> t.Poll:
+        assert 1 <= len(method.question) <= 300 and 2 <= len(method.options) <= 12, "سؤال ما يقبله تليگرام"
+        assert all(1 <= len(option.text) <= 100 for option in method.options), "خيار طويل"
+        assert len(re.sub(r"<[^>]+>", "", method.explanation or "")) <= 200, "شرح طويل"
+        return t.Poll(id=f"poll{number}", question=method.question, total_voter_count=0, is_closed=False,
+                      is_anonymous=bool(method.is_anonymous), type=method.type or "regular", allows_multiple_answers=False,
+                      allows_revoting=False, members_only=False, correct_option_ids=method.correct_option_ids,
+                      options=[t.PollOption(persistent_id=str(n), text=option.text, voter_count=0)
+                               for n, option in enumerate(method.options)])
+
     def _store(self, bot, method, name, text, markup, refuse):
         chat_id = int(method.chat_id)
+        if chat_id < 0 and chat_id not in self.groups:
+            refuse("chat not found")
+        if chat_id in self.groups and getattr(method, "message_effect_id", None):
+            refuse("EFFECT_ID_INVALID")  # الحركات بالخاص بس
         if chat_id in self.blocked:
             raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
         chat = self.chats.setdefault(chat_id, {})
@@ -187,9 +243,11 @@ class FakeTelegram(BaseSession):
         else:
             message_id = next(self.ids)
         media = None if name == "SendMessage" else name
-        message = t.Message(message_id=message_id, date=datetime.now(UTC), chat=t.Chat(id=chat_id, type="private"),
+        where = (t.Chat(id=chat_id, type="supergroup", title=self.groups[chat_id]["title"]) if chat_id in self.groups
+                 else t.Chat(id=chat_id, type="private"))
+        message = t.Message(message_id=message_id, date=datetime.now(UTC), chat=where, reply_markup=markup,
                             from_user=BOT_USER, text=None if media else text, caption=(text or "") if media else None,
-                            reply_markup=markup).as_(bot)
+                            poll=self._poll(method, message_id) if name == "SendPoll" else None).as_(bot)
         chat[message_id] = message
         if getattr(method, "message_effect_id", None):
             self.effects[message_id] = method.message_effect_id
@@ -274,6 +332,48 @@ class Phone:
         return self
 
 
+class Group:
+    """كروب تليگرام: ناس تكتب بيه وتضغط أزرار البوت."""
+
+    def __init__(self, world, chat_id: int, title: str, admins: set[int]) -> None:
+        self.world, self.id = world, chat_id
+        self.info = world.tg.groups[chat_id] = {"title": title, "admins": admins}
+
+    @property
+    def chat(self) -> t.Chat:
+        return t.Chat(id=self.id, type="supergroup", title=self.info["title"])
+
+    @property
+    def messages(self) -> list[t.Message]:
+        return list(self.world.tg.chats.get(self.id, {}).values())
+
+    @property
+    def screen(self) -> str:
+        return (self.messages[-1].text or "") if self.messages else ""
+
+    def buttons(self) -> list[str]:
+        markup = self.messages[-1].reply_markup if self.messages else None
+        return [button.text for row in (markup.inline_keyboard if markup else []) for button in row]
+
+    async def say(self, phone: Phone, text: str, **extra) -> str:
+        sender = {"from_user": phone.user} | extra
+        await self.world.feed(message=t.Message(message_id=next(self.world.tg.ids), date=datetime.now(UTC), chat=self.chat,
+                                                text=text, **sender))
+        await self.world.settle()
+        return self.screen
+
+    async def press(self, phone: Phone, label: str) -> str:
+        """يضغط زر بآخر رسالة. يرجع التنبيه أو الرابط اللي طلعله."""
+        message = next(m for m in reversed(self.messages) if m.reply_markup)
+        button = next(b for row in message.reply_markup.inline_keyboard for b in row if label in b.text)
+        return await self.world.pressed(phone, button.callback_data, message=message)
+
+    async def joined(self, by: Phone, admin: bool = False) -> None:
+        """واحد ضاف البوت للكروب."""
+        await self.world.bot_status(self.chat, by.id, now="administrator" if admin else "member", was="left")
+        await self.world.settle()
+
+
 class World:
     def __init__(self, dp: Dispatcher) -> None:
         self.tg, self.dp = FakeTelegram(), dp
@@ -286,6 +386,23 @@ class World:
 
     def phone(self, user_id: int, first: str = "Ali", username: str | None = None) -> Phone:
         return Phone(self, user_id, first, username)
+
+    def group(self, chat_id: int = -500, title: str = "كروب السادس", admins: set[int] | None = None) -> Group:
+        return Group(self, chat_id, title, admins or set())
+
+    async def pressed(self, phone: Phone, data: str, **where) -> str:
+        """ضغطة من بره الخاص: message بكروب، أو inline_message_id لبطاقة مشاركة. يرجع التنبيه أو الرابط."""
+        before = len(self.tg.alerts.get(phone.id, [])), len(self.tg.opened.get(phone.id, []))
+        await self.feed(callback_query=t.CallbackQuery(
+            id=f"{phone.id}:{next(self.tg.ids)}", from_user=phone.user, chat_instance="c", data=data, **where))
+        await self.settle()
+        fresh = self.tg.alerts.get(phone.id, [])[before[0]:] + self.tg.opened.get(phone.id, [])[before[1]:]
+        return fresh[-1] if fresh else ""
+
+    async def tick(self) -> None:
+        """دورة وحدة من المواعيد."""
+        await room_board.tick(self.bot)
+        await self.settle()
 
     async def moved(self, channel: str, user_id: int, joined: bool = True, chat_id: int = -100) -> None:
         """تليگرام يخبر البوت إن واحد دخل القناة أو طلع منها."""
@@ -332,7 +449,9 @@ def dispatcher() -> Dispatcher:
 def data_dir(tmp_path):
     object.__setattr__(config, "data_dir", tmp_path)
     membership.reset()
-    board.forget_kept()
+    chats.forget()
+    room_board.forget()
+    kept.forget()
     alerts._last.clear()
     for name, ids in EFFECT_IDS.items():  # اختبار يرفض حركة ما يأثر على اللي بعده
         ui.EFFECTS[name][:] = ids
@@ -343,6 +462,7 @@ def data_dir(tmp_path):
 async def world(data_dir, dispatcher, monkeypatch, caplog):
     monkeypatch.setattr(Pace, "LIMIT", 10_000)
     monkeypatch.setattr(Board, "WAIT", 0)
+    monkeypatch.setattr(telegram_groups, "GREET_AFTER", 0)
     caplog.set_level(logging.ERROR)
     await app.open_data()
     place = World(dispatcher)
@@ -369,6 +489,25 @@ def at(monkeypatch):
         moment = datetime.fromisoformat(text).replace(tzinfo=clock.BAGHDAD)
         monkeypatch.setattr(clock, "now", lambda: moment)
     return move
+
+
+@pytest.fixture
+def hands(monkeypatch):
+    """عقارب الساعة بإيد الفحص: hands(minutes=5) تقدّم الوقت، و hands.at تحط وقت محدد."""
+    class Hands:
+        now = int(datetime(2026, 12, 23, 18, 0, tzinfo=clock.BAGHDAD).timestamp())
+
+        def __call__(self, minutes: float = 0, seconds: int = 0) -> int:
+            self.now += int(minutes * 60) + seconds
+            return self.now
+
+        def at(self, text: str) -> None:
+            self.now = int(datetime.fromisoformat(text).replace(tzinfo=clock.BAGHDAD).timestamp())
+
+    moving = Hands()
+    monkeypatch.setattr(clock, "epoch", lambda: moving.now)
+    monkeypatch.setattr(clock, "now", lambda: datetime.fromtimestamp(moving.now, clock.BAGHDAD))
+    return moving
 
 
 async def add_quiz(questions: int = 3, name: str = "امتحان الحركة") -> int:
