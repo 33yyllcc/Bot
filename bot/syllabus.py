@@ -68,6 +68,12 @@ async def waiting(plan_id: int, limit: int) -> list:
     return rows or await db.all("SELECT * FROM syllabus_units WHERE plan_id = ? AND done = 0 ORDER BY id LIMIT 1", plan_id)
 
 
+async def its_turn(plan, unit) -> bool:
+    """موضوع إله كم يوم وبدت أيامه (اللي قبله عبر يومه)، لو بعده للأيام الجاية؟"""
+    before = await db.value("SELECT MAX(day) FROM syllabus_units WHERE plan_id = ? AND id < ?", plan["id"], unit["id"])
+    return not before or before < clock.day()
+
+
 async def again(plan) -> None:
     """توزيع الباقي من جديد من اليوم لحد الامتحان."""
     async with db.tx():

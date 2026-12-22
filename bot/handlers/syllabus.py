@@ -148,10 +148,13 @@ async def screen(event, user_id: int, plan_id: int, note: str | None = None, eff
         rows.append([btn("🧠 أخطائي", "mist_menu"), btn("⚡ امتحان سريع", "quick_menu")])
     else:
         units = await syllabus.waiting(plan_id, TODAY_SHOWN)
+        until = day_name(date.fromisoformat(units[0]["day"]))
         if plan["due"]:
             lines.append("📌 <b>عليك اليوم:</b>")
+        elif await syllabus.its_turn(plan, units[0]):
+            lines.append(f"📌 <b>ادرس هسه</b> (لحد {until}):")
         else:
-            lines.append(f"✅ <b>خلصت شغل اليوم!</b> الجاي (لحد {day_name(date.fromisoformat(units[0]['day']))}):")
+            lines.append(f"✅ <b>خلصت شغل اليوم!</b> الجاي (لحد {until}):")
         many, alone = len(units) > 1, []
         for n, unit in enumerate(units, 1):
             lines.append(f"{n}. {esc(unit['name'])}")

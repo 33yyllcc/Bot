@@ -98,7 +98,10 @@ async def test_a_plan_of_his_own(world, book, hands):
     await book.press("syl_day_2026-01-01")
     assert "يوم جاي" in book.alerts[-1]
     await book.tap("بعد 30 يوم")
-    assert "1. الفصل الأول" in book.screen and "وآخر 4 أيام قبل الامتحان للمراجعة" in book.screen
+    assert "ادرس هسه</b> (لحد الخميس 24/12):\n1. الفصل الأول" in book.screen  # 12 فصل بـ 26 يوم: يومين لكل واحد
+    await book.tap("خلصته")
+    assert "خلصت شغل اليوم!</b> الجاي (لحد السبت 26/12):\n1. الفصل الثاني" in book.screen
+    assert "وآخر 4 أيام قبل الامتحان للمراجعة" in book.screen
     assert await db.value("SELECT name FROM syllabus_units ORDER BY id DESC LIMIT 1") == "الفصل 12"
     await book.press("syl_menu")
     assert "خطة المواد" in book.screen and "التاريخ" in book.screen
