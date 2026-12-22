@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery
 
 from bot import screens
 from bot.database import db
-from bot.ui import GREEN, HOME, back, btn, deliver, esc, kb, show, toast
+from bot.ui import HOME, back, deliver, esc, kb, show, toast
 
 router = Router()
 
@@ -16,6 +16,11 @@ router = Router()
 @router.callback_query(F.data.in_({"home", "back_to_main", "open_menu_0"}))
 async def home(call: CallbackQuery, user, role) -> None:
     await screens.home(call, user, role)
+
+
+@router.callback_query(F.data == "more")
+async def more(call: CallbackQuery) -> None:
+    await screens.more(call)
 
 
 @router.callback_query(F.data.regexp(r"^open_menu_\d+$"))
@@ -28,10 +33,10 @@ async def open_submenu(call: CallbackQuery, button_id: int, user, role) -> None:
     if not item:
         await screens.home(call, user, role)
         return
-    rows = await screens.dynamic_rows(button_id, bool(role))
+    rows = await screens.dynamic_rows(button_id)
     text = f"📂 <b>{esc(item['name'])}</b>\n\n" + ("اختار اللي تريده 👇" if rows else "هالقائمة بعدها فارغة.")
     await show(call, text, kb(
-        *rows, btn("➕ أضف زر هنا", f"add_btn_to_{button_id}", GREEN) if role else None,
+        *rows,
         [back(f"open_menu_{item['parent_id']}" if item["parent_id"] else "home"), HOME if item["parent_id"] else None]))
 
 

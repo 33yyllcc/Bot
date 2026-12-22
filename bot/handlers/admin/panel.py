@@ -23,7 +23,7 @@ async def panel(call: CallbackQuery) -> None:
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
         [btn("📊 الأرقام", "owner_stats", BLUE), btn("🖥 السيرفر", "server_stats", BLUE)],
         [btn("📢 إذاعة", "broad_msg", BLUE), btn("↪️ إذاعة توجيه", "broad_fwd", BLUE)],
-        [btn("🗂 المحتوى والامتحانات", "admin_panel", BLUE), btn("⭐ تحدي اليوم", "add_daily_q", BLUE)],
+        [btn("➕ إضافة محاضرات وأسئلة", "admin_panel", GREEN)],
         [btn("👥 الكادر", "staff_menu", BLUE), btn("⚙️ الإعدادات", "settings_main", BLUE)],
         [btn("💾 نسخة احتياطية", "owner_backup", GREEN), btn("📤 استرجاع", "owner_restore", RED)],
         btn("🔄 إعادة تشغيل", "owner_restart", RED), HOME))

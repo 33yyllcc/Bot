@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import people
+from bot import commands, people
 from bot.config import config
 from bot.database import db
 from bot.ui import BLUE, GREEN, RED, ask, back, btn, esc, kb, notify, short_name, show, toast
@@ -23,7 +23,7 @@ async def menu(call: CallbackQuery) -> None:
     rows = await db.all(
         """SELECT s.user_id, s.role, u.full_name, u.first_name FROM staff s LEFT JOIN users u ON u.user_id = s.user_id
            WHERE s.user_id != ? ORDER BY s.role DESC, s.add_date""", config.founder_id)
-    lines = ["👥 <b>الكادر</b>", "", "🛠 <b>أدمن</b>: الأزرار، الامتحانات، التحفيز، وتحدي اليوم.",
+    lines = ["👥 <b>الكادر</b>", "", "🛠 <b>أدمن</b>: المحاضرات، الأسئلة، تحدي اليوم، والأزرار.",
              "👑 <b>مالك</b>: كلشي، ومنها الإذاعة والنسخ الاحتياطي."]
     if rows:
         lines += ["", "اضغط على الشخص حتى تشيله 👇"]
@@ -67,7 +67,9 @@ async def give(call: CallbackQuery, state: FSMContext, bot: Bot, role) -> None:
                  data["target"], chosen, call.from_user.id)
     await toast(call, "✅ تم")
     await menu(call)
-    await notify(bot, data["target"], f"🎉 صارت رتبتك بالبوت: <b>{people.ROLE_NAMES[chosen]}</b>\nدز /menu وشوف لوحتك.")
+    await commands.for_person(bot, data["target"], staff=True)
+    await notify(bot, data["target"], f"🎉 صارت رتبتك بالبوت: <b>{people.ROLE_NAMES[chosen]}</b>\n"
+                 "دز /add حتى تضيف محاضرات وأسئلة، أو دز الملف مباشرة وأنا أسألك وين أحطه.")
 
 
 @router.callback_query(F.data.regexp(r"^del_staff_\d+$"))
@@ -80,7 +82,7 @@ async def remove_check(call: CallbackQuery) -> None:
 
 
 @router.callback_query(F.data.regexp(r"^drop_staff_\d+$"))
-async def remove(call: CallbackQuery, role) -> None:
+async def remove(call: CallbackQuery, bot: Bot, role) -> None:
     user_id = int(call.data.rsplit("_", 1)[1])
     if await people.role_of(user_id) == people.OWNER and role != people.FOUNDER:
         await toast(call, "المالك يشيله المؤسس بس", alert=True)
@@ -88,3 +90,4 @@ async def remove(call: CallbackQuery, role) -> None:
     await db.run("DELETE FROM staff WHERE user_id = ?", user_id)
     await toast(call, "✅ انشال")
     await menu(call)
+    await commands.for_person(bot, user_id, staff=False)

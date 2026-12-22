@@ -42,8 +42,8 @@ async def make(call: CallbackQuery, bot: Bot) -> None:
             await show(call, f"💾 النسخة جاهزة بس أكبر من حد تليگرام ({size // 1_048_576} MB).\n"
                              f"مكانها بالسيرفر: <code>{esc(path)}</code>", kb(back("owner_panel")))
             return
-        lock = "🔐 بيها كلمة سر (BACKUP_PASSWORD)." if config.backup_password else \
-            "⚠️ بدون كلمة سر، وبيها أسماء الطلاب. حط BACKUP_PASSWORD بملف .env حتى تنقفل."
+        lock = "🔐 مقفولة بكلمة سر النسخ مالتك." if config.backup_password else \
+            "⚠️ بدون كلمة سر، وبيها أسماء الطلاب. حتى تنقفل، بالسيرفر: bait settings"
         await bot.send_document(call.from_user.id, FSInputFile(path), caption=(
             f"💾 <b>نسخة كاملة</b>\nالطلاب، الامتحانات، والإعدادات.\n\n{lock}"), reply_markup=kb(back("owner_panel")))
         path.unlink()

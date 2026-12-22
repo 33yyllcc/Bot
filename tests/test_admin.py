@@ -8,13 +8,13 @@ import pytest
 from aiogram import types as t
 from conftest import FOUNDER, add_quiz
 
-from bot import app, backup, broadcaster
+from bot import backup, broadcaster
 from bot.config import ROOT, config
 from bot.database import db
-from bot.handlers.admin import content
 from bot.store import store
 
-STEPS = ("xa_", "xn_", "xq_", "xc_", "xz_")  # أزرار داخل الامتحان: إلها اختباراتها بـ test_students
+# أزرار تشتغل وهو بنص خطوة بس: إلها اختباراتها بـ test_students و test_adding
+STEPS = ("xa_", "xn_", "xq_", "xc_", "xz_", "w_", "lc_", "aq_quiz_", "aq_done", "qk_", "act_")
 ADMIN_FILES = sorted((ROOT / "bot" / "handlers" / "admin").glob("*.py"))
 
 
@@ -33,7 +33,7 @@ def admin_buttons() -> set[str]:
                 options = re.search(r"\(([^()]*)\)", pattern)
                 for option in options[1].split("|") if options else [""]:
                     value = pattern.replace(options[0], option) if options else pattern
-                    found.add(value.replace("[sct]", "s"))
+                    found.add(value.replace("[sct]", "s").replace("[sc]", "s").replace(r"\d", "1"))
     return found
 
 
@@ -144,60 +144,6 @@ async def test_every_button_works(world, role):
 
 # ---------------------------------------------------------------- المحتوى
 
-async def test_build_the_exam_tree(world, founder):
-    await founder.press("manage_content")
-    await founder.tap("➕ مادة")
-    await founder.say("كيمياء")
-    await founder.tap("افتحه")
-    await founder.tap("امتحان شامل")
-    await founder.say("شامل الكيمياء")
-    await founder.tap("➕ سؤال")
-    await founder.say("H2O؟")
-    await founder.say("ماء")
-    assert "⚠️" in await founder.say("ماء")
-    await founder.say("نار\nهواء")
-    await founder.tap("خلصت")
-    await founder.tap("بالجملة")
-    await founder.say("س 1؟\n* نعم\n- لا\n\nس ناقص؟\n- لا\n\nس 2\nسطر ثاني؟\n- أ\n* ب\n- ج")
-    assert "انضافت سؤالين" in founder.screen and "س ناقص" in founder.screen
-    assert await db.value("SELECT COUNT(*) FROM questions") == 3
-    student = await world.phone(10).register()
-    await student.press("st_chaps_1")
-    assert any("شامل الكيمياء" in b.text for b in student.buttons())
-    await founder.press("del_item_sub_1")
-    await founder.tap("إي، احذف")
-    assert [await db.value(f"SELECT COUNT(*) FROM {table}") for table in ("subjects", "quizzes", "questions")] == [0, 0, 0]
-
-
-def test_bulk_questions_reader():
-    good, bad = content.parse_questions("\r\n* مو سؤال\n\nسؤال؟\n✅ صح\n❌ غلط\n\nمكرر؟\n* أ\n- أ\n\nصحين؟\n* أ\n* ب\n- ج")
-    assert good == [("سؤال؟", "صح", ["غلط"])]
-    assert len(bad) == 3
-
-
-async def test_buttons_and_content(world, founder, ali):
-    await founder.press("add_btn_to_0")
-    await founder.say("ملازم <فيزياء>")
-    await founder.tap("يدز محتوى")
-    button = await db.one("SELECT * FROM buttons")
-    await founder.press(f"add_content_{button['id']}")
-    bold = [t.MessageEntity(type="bold", offset=0, length=3)]
-    await founder.say("نص عريض < 3", entities=bold)
-    await founder.say(None, audio=t.Audio(file_id="AU", file_unique_id="u", duration=5))
-    await founder.say(None, animation=t.Animation(file_id="GIF", file_unique_id="u", width=1, height=1, duration=1),
-                      document=t.Document(file_id="DOC", file_unique_id="u"))
-    await founder.press(f"bt_color_{button['id']}_success")
-    rows = await db.all("SELECT msg_type, text_data FROM contents ORDER BY id")
-    assert [row["msg_type"] for row in rows] == ["text", "audio", "animation"]
-    await ali.say("/menu")
-    assert next(b for b in ali.buttons() if "ملازم" in b.text).style == "success"
-    calls = len(world.tg.calls)
-    await ali.tap("ملازم")
-    sent = [type(call).__name__ for call in world.tg.calls[calls:]]
-    assert {"SendMessage", "SendAudio", "SendAnimation"} <= set(sent)
-    assert "<b>نص </b>" in ali.everything() or "<b>نص</b>" in ali.everything()
-
-
 async def test_bad_link_is_refused_and_never_kills_the_menu(world, founder, ali):
     await founder.press("add_btn_to_0")
     await founder.say("قناة")
@@ -218,20 +164,6 @@ async def test_deleting_a_menu_takes_its_children(world, founder):
     await founder.tap("إي، احذفه")
     assert await db.value("SELECT COUNT(*) FROM contents") == 0
     assert await db.value("SELECT COUNT(*) FROM buttons") == 1
-
-
-async def test_daily_question_reaches_who_wants_it(world, founder, ali):
-    quiet = await world.phone(11).register("سارة أحمد علي")
-    await quiet.press("tog_alert")
-    await founder.press("add_daily_q")
-    await founder.say("1 < 2؟")
-    await founder.say("إي")
-    await founder.say("لا")
-    await founder.tap("انشره")
-    await world.settle()
-    assert "تحدي اليوم" in ali.everything() and "1 &lt; 2" not in quiet.everything()
-    await ali.tap("جاوب هسه")
-    assert len(ali.buttons()) == 3
 
 
 # ---------------------------------------------------------------- الإعدادات
@@ -337,7 +269,6 @@ async def test_errors_are_reported_not_swallowed(world, founder, ali, monkeypatc
 
 def test_routers_are_guarded():
     """أي ملف إدارة جديد لازم يدخل تحت الراوتر المحمي."""
-    names = {file.stem for file in ADMIN_FILES} - {"__init__"}
+    names = {file.stem for file in ADMIN_FILES if "\nrouter = Router()" in file.read_text(encoding="utf-8")}
     source = (ROOT / "bot" / "handlers" / "admin" / "__init__.py").read_text(encoding="utf-8")
-    assert all(f"{name}.router" in source for name in names)
-    assert app.COMMANDS
+    assert len(names) > 10 and all(f"{name}.router" in source for name in names)

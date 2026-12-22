@@ -3,7 +3,21 @@
 from aiogram import Router
 
 from bot.filters import OWNERS, STAFF
-from bot.handlers.admin import broadcast, buttons, content, daily, data, mood, panel, setup, staff
+from bot.handlers.admin import (
+    broadcast,
+    buttons,
+    daily,
+    data,
+    lectures,
+    mood,
+    panel,
+    questions,
+    quick,
+    setup,
+    staff,
+    tree,
+    where,
+)
 
 
 def build_admin() -> Router:
@@ -12,6 +26,7 @@ def build_admin() -> Router:
         router.message.filter(who)
         router.callback_query.filter(who)
     owners.include_routers(panel.router, setup.router, broadcast.router, staff.router, data.router)
-    team.include_routers(buttons.router, content.router, mood.router, daily.router)
+    team.include_routers(tree.router, where.router, lectures.router, questions.router, daily.router, buttons.router,
+                         mood.router, quick.router)
     root.include_routers(owners, team)
     return root

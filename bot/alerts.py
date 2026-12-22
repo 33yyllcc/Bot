@@ -10,6 +10,9 @@ from bot.ui import notify
 _last: dict[str, float] = {}
 
 
+AI_DOWN = "⚠️ المساعد الذكي ما يجاوب. شوف السجل، وتأكد من المفتاح والرصيد بحساب Mistral."
+
+
 async def tell_founder(bot: Bot, key: str, text: str, every: int = 3600) -> None:
     now = time.monotonic()
     if key in _last and now - _last[key] < every:

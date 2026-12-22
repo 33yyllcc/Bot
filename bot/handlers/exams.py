@@ -1,14 +1,13 @@
-"""الامتحانات: المواد، الفصول، المواضيع، وحل الامتحان سؤال سؤال."""
+"""حل الامتحان سؤال سؤال. اختياره بـ subjects.py."""
 
 import random
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery
 
-from bot import clock, paused, people, points
+from bot import clock, library, paused, people, points
 from bot.database import db
 from bot.ui import BLUE, GREEN, HOME, LINE, RED, back, bar, btn, chunks, count, esc, kb, show, toast
 
@@ -22,88 +21,6 @@ class Exam(StatesGroup):
     active = State()
 
 
-# ---------------------------------------------------------------- اختيار الامتحان
-
-async def quizzes_of(column: str, owner_id: int, user_id: int) -> list:
-    """أزرار الامتحانات اللي بيها أسئلة، وياها أحسن نتيجة للطالب."""
-    assert column in ("subject_id", "chapter_id", "topic_id")
-    rows = await db.all(
-        f"""SELECT q.id, q.name, (SELECT MAX(score * 100 / total_questions) FROM scores_history
-                WHERE user_id = ? AND target_id = q.id AND finished = 1 AND total_questions > 0) AS best
-            FROM quizzes q WHERE q.{column} = ? AND EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)
-            ORDER BY q.id""", user_id, owner_id)
-    whole = " (شامل)" if column != "topic_id" else ""
-    return [btn(f"{'✍️' if row['best'] is None else '✅'} {row['name']}{whole}"
-                + ("" if row["best"] is None else f" · {row['best']}%"), f"st_start_{row['id']}", GREEN)
-            for row in rows]
-
-
-async def subjects(event, user) -> None:
-    await points.visit(user["user_id"], "exams")
-    rows = await db.all("SELECT id, name FROM subjects ORDER BY id")
-    if not rows:
-        await show(event, "📝 <b>الامتحانات</b>\n\nبعدها ما نزلت امتحانات. ارجعلنا قريب.", kb(HOME))
-        return
-    await show(event, "📝 <b>الامتحانات</b>\n\nأي مادة نبدي بيها؟",
-               kb(*[btn(f"📘 {row['name']}", f"st_chaps_{row['id']}", BLUE) for row in rows], HOME))
-
-
-@router.message(Command("exams"))
-async def subjects_command(message, state: FSMContext, user) -> None:
-    await state.clear()
-    await subjects(message, user)
-
-
-@router.callback_query(F.data == "exams_menu")
-async def subjects_button(call: CallbackQuery, user) -> None:
-    await subjects(call, user)
-
-
-@router.callback_query(F.data.regexp(r"^st_chaps_\d+$"))
-async def chapters(call: CallbackQuery, user) -> None:
-    subject = await db.one("SELECT * FROM subjects WHERE id = ?", int(call.data.rsplit("_", 1)[1]))
-    if not subject:
-        await subjects(call, user)
-        return
-    rows = await db.all("SELECT id, name FROM chapters WHERE subject_id = ? ORDER BY id", subject["id"])
-    buttons = [btn(f"📑 {row['name']}", f"st_tops_{row['id']}", BLUE) for row in rows]
-    buttons += await quizzes_of("subject_id", subject["id"], user["user_id"])
-    await show(call, f"📘 <b>{esc(subject['name'])}</b>\n\n" + ("اختار الفصل 👇" if buttons else "بعدها فارغة."),
-               kb(*buttons, back("exams_menu")))
-
-
-@router.callback_query(F.data.regexp(r"^st_tops_\d+$"))
-async def topics(call: CallbackQuery, user) -> None:
-    chapter = await db.one("SELECT * FROM chapters WHERE id = ?", int(call.data.rsplit("_", 1)[1]))
-    if not chapter:
-        await subjects(call, user)
-        return
-    rows = await db.all("SELECT id, name FROM topics WHERE chapter_id = ? ORDER BY id", chapter["id"])
-    buttons = [btn(f"📌 {row['name']}", f"st_quiz_{row['id']}", BLUE) for row in rows]
-    buttons += await quizzes_of("chapter_id", chapter["id"], user["user_id"])
-    await show(call, f"📑 <b>{esc(chapter['name'])}</b>\n\n" + ("اختار الموضوع 👇" if buttons else "بعده فارغ."),
-               kb(*buttons, back(f"st_chaps_{chapter['subject_id']}")))
-
-
-@router.callback_query(F.data.regexp(r"^st_quiz_\d+$"))
-async def topic_quizzes(call: CallbackQuery, user) -> None:
-    topic = await db.one("SELECT * FROM topics WHERE id = ?", int(call.data.rsplit("_", 1)[1]))
-    if not topic:
-        await subjects(call, user)
-        return
-    buttons = await quizzes_of("topic_id", topic["id"], user["user_id"])
-    await show(call, f"📌 <b>{esc(topic['name'])}</b>\n\n" + ("اختار الامتحان 👇" if buttons else "ماكو امتحانات بعد."),
-               kb(*buttons, back(f"st_tops_{topic['chapter_id']}")))
-
-
-def parent_of(quiz) -> str:
-    if quiz["topic_id"]:
-        return f"st_quiz_{quiz['topic_id']}"
-    if quiz["chapter_id"]:
-        return f"st_tops_{quiz['chapter_id']}"
-    return f"st_chaps_{quiz['subject_id']}"
-
-
 @router.callback_query(F.data.regexp(r"^st_start_\d+$"))
 async def intro(call: CallbackQuery, user) -> None:
     quiz = await db.one("SELECT * FROM quizzes WHERE id = ?", int(call.data.rsplit("_", 1)[1]))
@@ -115,7 +32,7 @@ async def intro(call: CallbackQuery, user) -> None:
     if exam and exam["quiz_id"] == quiz["id"]:
         await show(call, f"✍️ <b>{esc(quiz['name'])}</b>\n\nعندك هالامتحان بعده ما خلص. تكمل من وين وصلت؟",
                    kb(btn("▶️ أكمّل", "exam_resume", GREEN), btn("🔄 من البداية (تدريب)", f"exam_go_{quiz['id']}"),
-                      back(parent_of(quiz))))
+                      back(f"pl_{library.home_of(quiz)}")))
         return
     best = await db.one(
         """SELECT score, total_questions FROM scores_history WHERE user_id = ? AND target_id = ? AND total_questions > 0
@@ -126,7 +43,8 @@ async def intro(call: CallbackQuery, user) -> None:
                   "", "<i>هاي إعادة: للتدريب، بدون نقاط.</i>"]
     else:
         lines += ["", "<i>المحاولة الأولى هي اللي تنحسب بالنقاط، فركّز.</i>"]
-    await show(call, "\n".join(lines), kb(btn("🚀 يلا نبدي", f"exam_go_{quiz['id']}", GREEN), back(parent_of(quiz))))
+    await show(call, "\n".join(lines), kb(btn("🚀 يلا نبدي", f"exam_go_{quiz['id']}", GREEN),
+                                          back(f"pl_{library.home_of(quiz)}")))
 
 
 # ---------------------------------------------------------------- حل الامتحان
@@ -184,7 +102,8 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
     options = [option for option in dict.fromkeys(
         (question["correct_answer"], question["wrong1"], question["wrong2"], question["wrong3"])) if option]
     random.shuffle(options)
-    data.update(options=options, right=question["correct_answer"], text=question["question_text"], open=True)
+    data.update(options=options, right=question["correct_answer"], text=question["question_text"], why=question["why"],
+                photo=question["photo"], open=True)
     await state.set_data(data)
     sid, n = data["sid"], data["n"]
     text, short = head(data) + f"\n\n{esc(data['text'])}", all(len(option) <= SHORT for option in options)
@@ -194,7 +113,7 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
     else:
         text += "\n\n" + "\n".join(f"<b>{LETTERS[i]})</b> {esc(option)}" for i, option in enumerate(options))
         rows = [[btn(LETTERS[i], f"xa_{sid}_{n}_{i}", BLUE) for i in range(len(options))]]
-    await show(call, text, kb(*rows, btn("✖️ إنهاء الامتحان", f"xq_{sid}")))
+    await show(call, text, kb(*rows, btn("✖️ إنهاء الامتحان", f"xq_{sid}")), photo=data["photo"])
 
 
 def head(data: dict) -> str:
@@ -236,10 +155,12 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
                 "SELECT content_data FROM admin_dynamic_content WHERE content_type = 'insult' ORDER BY RANDOM() LIMIT 1")
             if scold:
                 result += f"\n\n😠 {esc(scold)}\n<i>تذكر هدفك: {esc(user['dream_college'] or 'حلمك')}</i>"
+    if data.get("why"):
+        result += f"\n\n💡 {esc(data['why'])}"
     await state.set_data(data)
     last = data["n"] + 1 >= len(data["ids"])
     await show(call, f"{head(data)}\n\n{esc(data['text'])}\n\n{LINE}\n{result}",
-               kb(btn("🏁 شوف نتيجتك" if last else "التالي ⬅️", f"xn_{sid}_{n}", BLUE)))
+               kb(btn("🏁 شوف نتيجتك" if last else "التالي ⬅️", f"xn_{sid}_{n}", BLUE)), stay=True)
 
 
 @router.callback_query(Exam.active, F.data.regexp(r"^xn_\w{4}_\d+$"), flags={"keep": True})
@@ -297,7 +218,7 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
     if data["first"] and score:
         lines.append(f"⭐ +{count(score, 'point')}")
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
-    markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("📝 امتحان ثاني", "exams_menu"), HOME])
+    markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("📚 المواد", "exams_menu"), HOME])
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
     body = "\n".join(lines)
     if review:

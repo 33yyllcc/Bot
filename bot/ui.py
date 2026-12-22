@@ -51,6 +51,9 @@ _FORMS = {
     "capsule": ("كبسولة وحدة", "كبسولتين", "كبسولات", "كبسولة"),
     "member": ("عضو واحد", "عضوين", "أعضاء", "عضو"),
     "student": ("طالب واحد", "طالبين", "طلاب", "طالب"),
+    "lecture": ("محاضرة وحدة", "محاضرتين", "محاضرات", "محاضرة"),
+    "exam": ("امتحان واحد", "امتحانين", "امتحانات", "امتحان"),
+    "message": ("رسالة وحدة", "رسالتين", "رسائل", "رسالة"),
     "item": ("شي واحد", "شيئين", "أشياء", "شي"),
 }
 
@@ -263,13 +266,21 @@ async def toast(call: CallbackQuery, text: str | None = None, alert: bool = Fals
         await call.answer(clip(text, 190) if text else None, show_alert=alert)
 
 
-async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=None, video=None) -> None:
-    """يعرض شاشة: يعدل رسالة الزر إذا يگدر، وإلا يدز رسالة جديدة."""
+async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=None, video=None,
+               stay: bool = False) -> None:
+    """يعرض شاشة: يعدل رسالة الزر إذا يگدر، وإلا يدز رسالة جديدة. stay: إذا الرسالة صورة تبقى ويتبدل كلامها."""
     bot = event.bot
     media = photo or video
     if isinstance(event, CallbackQuery):
         chat_id, message = event.from_user.id, event.message
         if isinstance(message, Message):
+            if stay and message.caption is not None and len(text) <= CAPTION_LIMIT:
+                try:
+                    await message.edit_caption(caption=text, reply_markup=markup)
+                    return
+                except TelegramBadRequest as error:
+                    if "not modified" in str(error).lower():
+                        return
             if message.text is not None and not media and len(text) <= TEXT_LIMIT:
                 try:
                     await message.edit_text(text, reply_markup=markup)

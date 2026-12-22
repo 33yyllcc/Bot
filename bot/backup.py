@@ -102,7 +102,7 @@ def unpack(source: Path, target: Path) -> dict:
                 try:
                     data = archive.read(info.filename)
                 except RuntimeError as error:
-                    raise BadBackup("الملف بي كلمة سر مختلفة عن BACKUP_PASSWORD.") from error
+                    raise BadBackup("الملف مقفول بكلمة سر غير كلمة سر النسخ مالتك.") from error
                 (target / info.filename).write_bytes(data)
     else:
         probe = target / "probe.db"

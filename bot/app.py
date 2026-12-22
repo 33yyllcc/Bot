@@ -14,9 +14,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 from aiogram.fsm.storage.memory import SimpleEventIsolation
-from aiogram.types import BotCommand
 
-from bot import ai, backup, broadcaster, scheduler
+from bot import ai, backup, broadcaster, commands, scheduler, vault
 from bot.config import config
 from bot.database import db
 from bot.handlers import build_router
@@ -27,15 +26,6 @@ from bot.store import store
 from bot.ui import notify
 
 log = logging.getLogger(__name__)
-
-COMMANDS = [
-    BotCommand(command="menu", description="القائمة الرئيسية"),
-    BotCommand(command="exams", description="الامتحانات"),
-    BotCommand(command="timer", description="سشن دراسي"),
-    BotCommand(command="tasks", description="مهامي"),
-    BotCommand(command="ai", description="المساعد الذكي"),
-    BotCommand(command="cancel", description="إلغاء اللي دا تسويه"),
-]
 
 
 def setup_logs() -> None:
@@ -95,7 +85,7 @@ async def reach_telegram(bot: Bot) -> None:
             await bot.me()
             return
         except TelegramUnauthorizedError:
-            raise SystemExit("❌ BOT_TOKEN غلط أو انلغى. خذ التوكن الجديد من @BotFather وحطه بملف .env") from None
+            raise SystemExit(f"❌ توكن البوت غلط أو انلغى. خذ الجديد من @BotFather وشغّل: {vault.how()}") from None
         except (TelegramNetworkError, TelegramServerError) as error:
             log.warning("ما وصلت لتليگرام، أحاول بعد %s ثانية: %s", wait, error)
             await asyncio.sleep(wait)
@@ -109,7 +99,7 @@ async def main() -> None:
     clock_work = asyncio.create_task(scheduler.run(bot))
     try:
         await reach_telegram(bot)
-        await bot.set_my_commands(COMMANDS)
+        await commands.for_everyone(bot)
         await broadcaster.resume(bot)
         if waiting := store.get("restart_by"):
             store.set(restart_by=None)

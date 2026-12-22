@@ -10,6 +10,7 @@ from bot.store import store
 from bot.texts import HOME as HOME_TEXT
 from bot.texts import JOIN, WELCOME
 from bot.ui import BLUE, GREEN, RED, bar, btn, count, esc, kb, link, short_name, show, web_link
+from bot.ui import HOME as HOME_BUTTON
 
 
 def fill(template: str, user) -> str:
@@ -59,12 +60,12 @@ async def status_lines(user) -> str:
     return "\n".join(lines)
 
 
-async def dynamic_rows(parent_id: int, admin: bool) -> list:
-    """أزرار المالك. زر رابطه مو سليم ما ينعرض للطلاب، حتى ما يوگف القائمة."""
+async def dynamic_rows(parent_id: int) -> list:
+    """أزرار المالك. زر رابطه مو سليم ما ينعرض، حتى ما يوگف القائمة (يبين بـ «أزرار القائمة» بالإدارة)."""
     rows: dict[int, list] = {}
     for item in await db.all("SELECT * FROM buttons WHERE parent_id = ? ORDER BY row_idx, col_idx, id", parent_id):
         style = item["color"] if item["color"] in (BLUE, GREEN, RED) else None
-        if item["action_type"] == "url" and not admin:
+        if item["action_type"] == "url":
             url = web_link(item["url"] or "")
             if not url:
                 continue
@@ -92,18 +93,23 @@ async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     exam = await paused.waiting(user["user_id"])
     return kb(
         btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
-        *await dynamic_rows(0, bool(role)),
-        btn("📝 الامتحانات", "exams_menu", BLUE),
-        btn("⭐ تحدي اليوم ينتظرك" if waiting else "⭐ تحدي اليوم", "daily_open", GREEN if waiting else None),
-        [btn("⏱ سشن دراسي", "timer_menu"), btn("✅ مهامي", "todo_menu")],
-        btn("🤖 المساعد الذكي", "ai_chat", BLUE),
-        [btn("🤝 شريكي ومجموعتي", "partner_menu"), btn("🎧 أجواء دراسية", "study_vibes")],
-        [btn("👤 حسابي", "my_account"), btn("🏆 الأوائل", "leaderboard")],
-        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))],
-        btn("➕ أضف زر هنا", "add_btn_to_0", GREEN) if role else None,
-        btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER)
-        else btn("🛠 لوحة الإدارة", "admin_panel", RED) if role else None,
+        *await dynamic_rows(0),
+        btn("📚 المواد: محاضرات وامتحانات", "exams_menu", BLUE),
+        btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else None,
+        [btn("🤖 المساعد الذكي", "ai_chat", BLUE), btn("⏱ سشن دراسي", "timer_menu", BLUE)],
+        [btn("✅ مهامي", "todo_menu"), btn("🤝 ربعي", "partner_menu")],
+        [btn("🏆 الأوائل", "leaderboard"), btn("👤 حسابي", "my_account")],
+        btn("➕ المزيد", "more"),
+        [btn("🛠 لوحة الإدارة", "admin_panel", GREEN) if role else None,
+         btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER) else None],
     )
+
+
+async def more(event) -> None:
+    await show(event, "➕ <b>المزيد</b>", kb(
+        btn("⭐ تحدي اليوم", "daily_open", BLUE),
+        [btn("🎧 أجواء دراسية", "study_vibes", BLUE), btn("✉️ كبسولة الزمن", "capsule_menu", BLUE)],
+        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))], HOME_BUTTON))
 
 
 async def home(event, user, role: str | None) -> None:

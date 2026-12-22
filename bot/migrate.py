@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS exams.daily_challenge (
 CREATE TABLE IF NOT EXISTS exams.buttons (
     id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER DEFAULT 0, name TEXT, color TEXT, action_type TEXT,
     row_idx INTEGER, col_idx INTEGER);
+CREATE TABLE IF NOT EXISTS exams.lectures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, subject_id INTEGER, chapter_id INTEGER, topic_id INTEGER, title TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS exams.lecture_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id INTEGER, msg_type TEXT, file_id TEXT, text_data TEXT);
 CREATE TABLE IF NOT EXISTS exams.contents (
     id INTEGER PRIMARY KEY AUTOINCREMENT, button_id INTEGER, msg_type TEXT, file_id TEXT, text_data TEXT,
     seq_order INTEGER);
@@ -100,6 +105,7 @@ NEW_COLUMNS = {
         "current_streak": "INTEGER DEFAULT 0", "longest_streak": "INTEGER DEFAULT 0", "last_active_date": "DATE",
         "study_buddy_id": "INTEGER", "is_blocked": "INTEGER DEFAULT 0", "shields": "INTEGER DEFAULT 0",
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
+        "last_place": "TEXT",
     },
     "main.channels": {"title": "TEXT"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
@@ -111,6 +117,8 @@ NEW_COLUMNS = {
     "exams.scores_history": {
         "counted": "INTEGER DEFAULT 0", "finished": "INTEGER DEFAULT 1", "seconds": "INTEGER DEFAULT 0",
     },
+    "exams.questions": {"why": "TEXT", "photo": "TEXT"},
+    "exams.daily_challenge": {"why": "TEXT", "photo": "TEXT"},
     "exams.buttons": {"url": "TEXT"},
     "exams.contents": {"is_html": "INTEGER DEFAULT 0"},
 }
@@ -139,6 +147,10 @@ CREATE INDEX IF NOT EXISTS exams.idx_questions_quiz ON questions(quiz_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_subject ON quizzes(subject_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_chapter ON quizzes(chapter_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_topic ON quizzes(topic_id);
+CREATE INDEX IF NOT EXISTS exams.idx_lectures_subject ON lectures(subject_id);
+CREATE INDEX IF NOT EXISTS exams.idx_lectures_chapter ON lectures(chapter_id);
+CREATE INDEX IF NOT EXISTS exams.idx_lectures_topic ON lectures(topic_id);
+CREATE INDEX IF NOT EXISTS exams.idx_lecture_files ON lecture_files(lecture_id);
 CREATE INDEX IF NOT EXISTS exams.idx_chapters_subject ON chapters(subject_id);
 CREATE INDEX IF NOT EXISTS exams.idx_topics_chapter ON topics(chapter_id);
 CREATE INDEX IF NOT EXISTS exams.idx_buttons_parent ON buttons(parent_id);

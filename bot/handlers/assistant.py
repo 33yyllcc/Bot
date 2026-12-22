@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.chat_action import ChatActionSender
 
 from bot import ai, points
-from bot.alerts import tell_founder
+from bot.alerts import AI_DOWN, tell_founder
 from bot.ui import BLUE, HOME, btn, chunks, count, kb, md_to_html, show
 
 router = Router()
@@ -67,7 +67,7 @@ async def question(message: Message, state: FSMContext, bot: Bot, user) -> None:
     except ai.AIError as error:
         await message.answer(f"⚠️ {error}", reply_markup=LEAVE)
         if error.down:
-            await tell_founder(bot, "ai", "⚠️ المساعد الذكي ما يجاوب. شوف السجل، وتأكد من المفتاح والرصيد بحساب Mistral.")
+            await tell_founder(bot, "ai", AI_DOWN)
         return
     await points.bump(user_id, "ai")
     await points.bump(user_id, "ai_total", "")

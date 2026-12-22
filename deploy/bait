@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# bait: إدارة بوت بيت السادس من السيرفر
+set -euo pipefail
+
+APP=/opt/bait-alsades/app
+PYTHON=/opt/bait-alsades/venv/bin/python
+DATA=/var/lib/bait-alsades
+export BAIT_SECRETS=/etc/bait-alsades/secrets
+
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+
+case "${1:-}" in
+  status)
+    systemctl status bait --no-pager --lines 5 || true ;;
+  logs)
+    journalctl -u bait -n "${2:-60}" -f ;;
+  restart)
+    systemctl restart bait && echo "✅ انعاد التشغيل" ;;
+  stop)
+    systemctl stop bait && echo "⏹ وگف. يرجع بـ: bait restart" ;;
+  settings)
+    # البوت لازم يوگف حتى يگدر يعرف المالك من رسالته
+    systemctl stop bait
+    (cd "$APP" && "$PYTHON" main.py setup) || true
+    systemctl start bait && echo "✅ البوت يشتغل" ;;
+  update)
+    [ -d "$APP/.git" ] || { echo "نزّل ملفات البوت الجديدة، ومن مجلدها: sudo bash install.sh"; exit 1; }
+    git -C "$APP" config credential.helper "store --file /root/.bait-git"
+    umask 077
+    git -C "$APP" pull --ff-only
+    exec bash "$APP/install.sh" ;;
+  restore)
+    [ -f "${2:-}" ] || { echo "الاستعمال: bait restore الملف.zip"; exit 1; }
+    file=$DATA/restore-upload
+    systemctl stop bait
+    install -m 600 -o bait -g bait "$2" "$file"
+    systemd-run --quiet --wait --pipe --collect -p User=bait -p UMask=0077 -p EnvironmentFile="$BAIT_SECRETS" -p WorkingDirectory="$APP" \
+      -E DATA_DIR="$DATA" -E PYTHONDONTWRITEBYTECODE=1 "$PYTHON" main.py restore "$file" || true
+    rm -f "$file"
+    systemctl start bait && echo "✅ البوت يشتغل" ;;
+  *)
+    cat <<'HELP'
+🏛 بيت السادس
+
+  bait status          يشتغل؟
+  bait logs            السجل مباشر (Ctrl+C يطلعك)
+  bait restart         إعادة تشغيل
+  bait stop            إيقاف
+  bait settings        تغيير التوكن، المالك، مفتاح المساعد، كلمة سر النسخ
+  bait update          آخر نسخة من GitHub
+  bait restore FILE    استرجاع نسخة احتياطية
+HELP
+    ;;
+esac

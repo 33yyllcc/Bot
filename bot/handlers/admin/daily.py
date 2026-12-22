@@ -1,14 +1,17 @@
-"""نشر تحدي اليوم."""
+"""نشر تحدي اليوم: يدز السؤال بأي شكل، يأشر الصح، وينشر."""
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
+from aiogram.utils.chat_action import ChatActionSender
 
-from bot import broadcaster, clock, people
+from bot import broadcaster, clock, library, people
+from bot.ai import AIError
 from bot.database import db
-from bot.handlers.admin.content import LIMITS, wrong_options
-from bot.ui import GREEN, ask, back, btn, clip, count, esc, kb, show
+from bot.handlers.admin.intake import board, option_rows, pack, read
+from bot.reader import FALSE, TRUE, BadFile, problem, read_options
+from bot.ui import GREEN, RED, ask, back, btn, clip, count, esc, kb, show
 
 router = Router()
 
@@ -17,13 +20,10 @@ POINTS = 5
 
 class Daily(StatesGroup):
     question = State()
-    right = State()
-    wrong = State()
-    confirm = State()
 
 
 @router.callback_query(F.data == "add_daily_q")
-async def start(call: CallbackQuery, state: FSMContext) -> None:
+async def begin(call: CallbackQuery, state: FSMContext) -> None:
     last = await db.one(
         """SELECT d.*, (SELECT COUNT(*) FROM daily_answers_log WHERE q_id = d.id) AS n,
                (SELECT SUM(is_correct) FROM daily_answers_log WHERE q_id = d.id) AS good
@@ -32,48 +32,76 @@ async def start(call: CallbackQuery, state: FSMContext) -> None:
     if last:
         text += (f"آخر تحدي ({str(last['created_at'])[:10]}): {esc(clip(last['q_text'], 80))}\n"
                  f"جاوبه {count(last['n'], 'student')}، والصح {last['good'] or 0}.\n\n")
-    await ask(call, state, Daily.question, text + "❓ اكتب السؤال الجديد.", "admin_panel")
+    await state.set_data({"item": None})
+    await ask(call, state, Daily.question,
+              text + "❓ دز السؤال الجديد وخياراته جواه، كل واحد بسطر.\nأو صورة، أو اختبار تليگرام.", "admin_panel")
 
 
-@router.message(Daily.question, F.text)
-async def got_question(message: Message, state: FSMContext) -> None:
-    if len(message.text) > LIMITS["question"]:
-        await message.answer("⚠️ السؤال طويل هواية.")
+@router.message(Daily.question)
+async def got_question(message: Message, state: FSMContext, bot: Bot, user) -> None:
+    item = pack(message)
+    if item:
+        await take(bot, user["user_id"], state, item)
+
+
+async def take(bot: Bot, user_id: int, state: FSMContext, packed: dict) -> None:
+    item = (await state.get_data())["item"]
+    if item and len(item["options"]) < 2 and packed["kind"] == "text":
+        item |= {"options": read_options(packed["text"]), "right": None}
+    else:
+        try:
+            async with ChatActionSender.typing(bot=bot, chat_id=user_id):
+                drafts, _ = await read(bot, packed)
+        except (BadFile, AIError) as error:
+            await bot.send_message(user_id, f"⚠️ {error}")
+            return
+        item = drafts[0]
+    if trouble := problem(item):
+        await bot.send_message(user_id, f"⚠️ {trouble}. دزه من جديد.")
         return
-    await state.update_data(question=message.text.strip())
-    await ask(message, state, Daily.right, "✅ اكتب الجواب <b>الصح</b>.", "admin_panel")
+    await state.update_data(item=item)
+    await preview(bot, user_id, state)
 
 
-@router.message(Daily.right, F.text)
-async def got_right(message: Message, state: FSMContext) -> None:
-    await state.update_data(right=clip(message.text, LIMITS["option"]))
-    await ask(message, state, Daily.wrong, "❌ اكتب الخيارات <b>الغلط</b>، كل واحد بسطر (من 1 إلى 3).", "admin_panel")
-
-
-@router.message(Daily.wrong, F.text)
-async def got_wrong(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    wrong = wrong_options(message.text, data["right"])
-    if not wrong:
-        await message.answer("⚠️ من 1 إلى 3 خيارات، كل واحد بسطر، ومو نفس الجواب الصح.")
+async def preview(bot: Bot, user_id: int, state: FSMContext) -> None:
+    item = (await state.get_data())["item"]
+    question = f"⭐ <b>تحدي اليوم</b>\n\n❓ {esc(item['q'])}\n\n"
+    if len(item["options"]) < 2:
+        await board.put(bot, user_id, question + "✍️ اكتب خياراته، كل واحد بسطر.\nأو إذا سؤال صح وخطأ، شنو الجواب؟", kb(
+            [btn("✅ صح", "dq_tf_0", GREEN), btn("❌ خطأ", "dq_tf_1", RED)], back("admin_panel", "✖️ إلغاء")), item["photo"])
         return
-    await state.update_data(wrong=wrong)
-    await state.set_state(Daily.confirm)
-    people_count = await broadcaster.audience("daily")
-    options = "\n".join([f"✅ {esc(data['right'])}", *[f"❌ {esc(option)}" for option in wrong]])
-    await message.answer(f"⭐ <b>معاينة</b>\n\n{esc(data['question'])}\n\n{options}\n\n"
-                         f"يوصل لـ <b>{count(people_count, 'student')}</b>، والصح عليه {count(POINTS, 'point')}.",
-                         reply_markup=kb([back("admin_panel", "✖️ إلغاء"), btn("⭐ انشره", "daily_publish", GREEN)]))
+    text, rows = option_rows(item, "dq_right")
+    question += f"{text}\n\n" if text else ""
+    if item["right"] is None:
+        await board.put(bot, user_id, question + "👇 <b>شنو الجواب الصح؟</b>",
+                        kb(*rows, back("admin_panel", "✖️ إلغاء")), item["photo"])
+        return
+    total = await broadcaster.audience("daily")
+    await board.put(bot, user_id, question
+                    + f"يوصل لـ <b>{count(total, 'student')}</b>، والصح عليه {count(POINTS, 'point')}.", kb(
+                        *rows, btn("⭐ انشره هسه", "daily_publish", GREEN), back("admin_panel", "✖️ إلغاء")), item["photo"])
 
 
-@router.callback_query(Daily.confirm, F.data == "daily_publish", flags={"keep": True})
+@router.callback_query(Daily.question, F.data.regexp(r"^dq_(right|tf)_\d$"), flags={"keep": True})
+async def set_right(call: CallbackQuery, state: FSMContext, bot: Bot, user) -> None:
+    item = (await state.get_data())["item"]
+    if not item:
+        return
+    if "_tf_" in call.data:
+        item["options"] = [TRUE, FALSE]
+    if int(call.data[-1]) < len(item["options"]):
+        item["right"] = int(call.data[-1])
+        await state.update_data(item=item)
+    await preview(bot, user["user_id"], state)
+
+
+@router.callback_query(Daily.question, F.data == "daily_publish", flags={"keep": True})
 async def publish(call: CallbackQuery, state: FSMContext, bot: Bot, role) -> None:
-    data = await state.get_data()
+    item = (await state.get_data())["item"]
+    if not item or item["right"] is None or len(item["options"]) < 2:
+        return
     await state.clear()
-    wrong = (data["wrong"] + [None, None])[:3]
-    saved = await db.run(
-        """INSERT INTO exams.daily_challenge (q_text, correct, w1, w2, w3, points) VALUES (?, ?, ?, ?, ?, ?)""",
-        data["question"], data["right"], *wrong, POINTS)
+    saved = await library.add_daily(item, POINTS)
     await show(call, f"✅ انتشر تحدي {clock.day()}. أخبرك من يوصل للكل.",
                kb(back("admin_panel" if role == people.ADMIN else "owner_panel")))
-    await broadcaster.start(bot, "daily", call.from_user.id, ref=saved.id)
+    await broadcaster.start(bot, "daily", call.from_user.id, ref=saved)

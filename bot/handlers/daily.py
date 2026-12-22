@@ -49,14 +49,17 @@ async def display(call: CallbackQuery, question, user) -> None:
     if given is None:
         text += "\n".join(f"<b>{LETTERS[i]})</b> {esc(option)}" for i, option in enumerate(options))
         await show(call, text, kb(
-            [btn(LETTERS[i], f"day_{question['id']}_{i}", BLUE) for i in range(len(options))], HOME))
+            [btn(LETTERS[i], f"day_{question['id']}_{i}", BLUE) for i in range(len(options))], HOME),
+            photo=question["photo"])
         return
     stats = await db.one("SELECT COUNT(*) AS everyone, SUM(is_correct) AS good FROM daily_answers_log WHERE q_id = ?",
                          question["id"])
     text += f"✅ الجواب: <b>{esc(question['correct'])}</b>\n{LINE}\n"
     text += "🎉 <b>جاوبت صح!</b>" if given["is_correct"] else "💡 <b>هالمرة ما زبطت، والجاية إلك.</b>"
+    if question["why"]:
+        text += f"\n💡 {esc(question['why'])}\n"
     text += f"\n👥 جاوبه {count(stats['everyone'], 'student')}، والصح {round(100 * stats['good'] / stats['everyone'])}%"
-    await show(call, text, kb(HOME))
+    await show(call, text, kb(HOME), stay=True)
 
 
 @router.callback_query(F.data.regexp(r"^day_\d+_\d$"))

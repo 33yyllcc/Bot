@@ -9,7 +9,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", MISTRAL_API_KEY="", BACKUP_PASSWORD="")
+os.environ.update(BOT_TOKEN="1:TEST", FOUNDER_ID="1", MISTRAL_API_KEY="", BACKUP_PASSWORD="", BAIT_SECRETS="/nonexistent")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
@@ -22,6 +22,7 @@ from bot import alerts, app, broadcaster, clock, membership
 from bot.config import config
 from bot.database import db
 from bot.handlers import board
+from bot.handlers.admin.intake import Board
 from bot.middlewares import Pace
 
 FOUNDER = 1
@@ -111,7 +112,9 @@ class FakeTelegram(BaseSession):
         if name == "DeleteMessage":
             self.chats.get(int(method.chat_id), {}).pop(method.message_id, None)
             return True
-        if name.startswith(("Send", "Copy", "Forward", "EditMessageText")) and name != "SendChatAction":
+        if name == "SendMediaGroup":
+            return [self._store(bot, method, "SendPhoto", item.caption, None, refuse) for item in method.media]
+        if name.startswith(("Send", "Copy", "Forward", "EditMessage")) and name != "SendChatAction":
             return self._store(bot, method, name, text, markup, refuse)
         return True
 
@@ -130,18 +133,20 @@ class FakeTelegram(BaseSession):
         if chat_id in self.blocked:
             raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
         chat = self.chats.setdefault(chat_id, {})
-        if name == "EditMessageText":
+        if name.startswith("Edit"):
             old = chat.get(method.message_id)
             if old is None:
                 refuse("message to edit not found")
-            if old.text == text and old.reply_markup == markup:
+            if (old.text is None) == (name == "EditMessageText"):
+                refuse("there is no text in the message to edit")
+            if (old.text or old.caption) == text and old.reply_markup == markup:
                 refuse("message is not modified")
-            message_id = method.message_id
+            message_id, name = method.message_id, "SendMessage" if name == "EditMessageText" else "SendPhoto"
         else:
             message_id = next(self.ids)
-        media = None if name in ("SendMessage", "EditMessageText") else name
+        media = None if name == "SendMessage" else name
         message = t.Message(message_id=message_id, date=datetime.now(UTC), chat=t.Chat(id=chat_id, type="private"),
-                            from_user=BOT_USER, text=None if media else text, caption=text if media else None,
+                            from_user=BOT_USER, text=None if media else text, caption=(text or "") if media else None,
                             reply_markup=markup).as_(bot)
         chat[message_id] = message
         return message if name != "CopyMessage" else t.MessageId(message_id=message_id)
@@ -187,6 +192,26 @@ class Phone:
             id=f"{self.id}:{next(self.world.tg.ids)}", from_user=self.user, chat_instance="c", message=message, data=data))
         return self.screen if self.messages else ""
 
+    async def send(self, kind: str, file_id: str = "F", name: str | None = None, caption: str | None = None, **extra):
+        """يدز ملف أو صورة أو صوت."""
+        base = {"file_id": file_id, "file_unique_id": "u"}
+        media = {
+            "photo": lambda: [t.PhotoSize(width=9, height=9, **base)],
+            "document": lambda: t.Document(file_name=name, file_size=9, **base),
+            "video": lambda: t.Video(width=9, height=9, duration=9, file_name=name, **base),
+            "audio": lambda: t.Audio(duration=9, title=name, **base),
+            "voice": lambda: t.Voice(duration=9, **base),
+        }[kind]()
+        return await self.say(None, caption=caption, **{kind: media}, **extra)
+
+    async def quiz(self, question: str, options: list[str], right: int | None, why: str | None = None):
+        poll = t.Poll(id="1", question=question, options=[
+            t.PollOption(persistent_id=str(n), text=text, voter_count=0) for n, text in enumerate(options)],
+            total_voter_count=0, is_closed=False, is_anonymous=True, type="quiz", allows_multiple_answers=False,
+            allows_revoting=False, members_only=False, explanation=why,
+            correct_option_ids=None if right is None else [right])
+        return await self.say(None, poll=poll)
+
     async def tap(self, label: str):
         for message in reversed(self.messages):
             for button in self.buttons(message):
@@ -220,6 +245,7 @@ class World:
         """ينتظر شغل الخلفية (إذاعة، إشعارات) يخلص."""
         while broadcaster._tasks:
             await asyncio.gather(*list(broadcaster._tasks), return_exceptions=True)
+            await asyncio.sleep(0)
 
     async def staff(self, user_id: int, role: str = "admin") -> Phone:
         await db.run("INSERT OR REPLACE INTO staff (user_id, role, added_by) VALUES (?, ?, 1)", user_id, role)
@@ -243,6 +269,7 @@ def data_dir(tmp_path):
 @pytest.fixture
 async def world(data_dir, dispatcher, monkeypatch, caplog):
     monkeypatch.setattr(Pace, "LIMIT", 10_000)
+    monkeypatch.setattr(Board, "WAIT", 0)
     caplog.set_level(logging.ERROR)
     await app.open_data()
     place = World(dispatcher)

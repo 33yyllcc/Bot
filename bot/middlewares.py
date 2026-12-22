@@ -15,7 +15,10 @@ log = logging.getLogger(__name__)
 
 
 class Pace(BaseMiddleware):
-    """اللي يضغط بجنون (أكثر من 20 مرة بـ 10 ثواني) ينطلب منه يهدي، والباقي ما يتأثر."""
+    """اللي يضغط بجنون (أكثر من 20 مرة بـ 10 ثواني) ينطلب منه يهدي، والباقي ما يتأثر.
+
+    الكادر يگدر يدز ملفاته كلها سوا: رسائلهم ما تنعد.
+    """
 
     LIMIT, SPAN = 20, 10
 
@@ -29,7 +32,7 @@ class Pace(BaseMiddleware):
         times = self._seen.setdefault(event.from_user.id, deque())
         while times and now - times[0] > self.SPAN:
             times.popleft()
-        if len(times) >= self.LIMIT:
+        if len(times) >= self.LIMIT and not (isinstance(event, Message) and await people.role_of(event.from_user.id)):
             if isinstance(event, CallbackQuery):
                 await toast(event, "على كيفك 🙂 ثواني وارجع اضغط")
             return None

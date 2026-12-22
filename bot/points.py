@@ -21,7 +21,7 @@ BADGES = {
     "a6": ("☀️", "الطير الباكر", "بديت سشن قبل الـ 6 الصبح"),
     "a7": ("🎯", "القناص", "5 أجوبة صح ورا بعض"),
     "a8": ("🚀", "الصاروخ", "خلصت امتحان بأقل من دقيقة، ونصه صح أو أكثر"),
-    "a9": ("✨", "المثالي", "100% بامتحان شامل"),
+    "a9": ("✨", "المثالي", "100% بامتحان شامل للمادة"),
     "a10": ("🛡", "الحالم", "حددت كلية أحلامك"),
     "a11": ("🤝", "الوفي", "صار عندك شريك دراسة"),
     "a12": ("✉️", "مسافر الزمن", "كتبت كبسولة زمنية"),
@@ -191,7 +191,7 @@ async def _earned(user_id: int) -> set[str]:
 
 async def _earned_in_exams(user_id: int, give) -> None:
     perfect = await db.all(
-        """SELECT DISTINCT q.subject_id, q.chapter_id, COALESCE(s1.name, s2.name, s3.name, '') AS subject
+        """SELECT DISTINCT q.subject_id, COALESCE(s1.name, s2.name, s3.name, '') AS subject
            FROM scores_history h JOIN quizzes q ON q.id = h.target_id
            LEFT JOIN subjects s1 ON s1.id = q.subject_id
            LEFT JOIN chapters c2 ON c2.id = q.chapter_id LEFT JOIN subjects s2 ON s2.id = c2.subject_id
@@ -199,7 +199,7 @@ async def _earned_in_exams(user_id: int, give) -> None:
            LEFT JOIN subjects s3 ON s3.id = c3.subject_id
            WHERE h.user_id = ? AND h.finished = 1 AND h.score = h.total_questions AND h.total_questions >= 5""",
         user_id)
-    give("a9", any(row["subject_id"] or row["chapter_id"] for row in perfect))
+    give("a9", any(row["subject_id"] for row in perfect))
     for badge, words in SUBJECT_BADGES.items():
         give(badge, any(word in row["subject"].lower() for row in perfect for word in words))
     left = await db.value(
