@@ -1,0 +1,376 @@
+"""إعدادات المالك: الكليشات، القنوات، «عن البوت»، المواعيد، وحد المساعد الذكي."""
+
+from aiogram import Bot, F, Router
+from aiogram.enums import ChatMemberStatus
+from aiogram.exceptions import TelegramAPIError
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from bot import ai, clock, membership, screens
+from bot.database import db
+from bot.store import store
+from bot.texts import ABOUT, HOME, JOIN, WELCOME
+from bot.ui import (
+    BLUE,
+    CAPTION_LIMIT,
+    GREEN,
+    RED,
+    ask,
+    back,
+    btn,
+    clip,
+    date_in,
+    esc,
+    kb,
+    number_in,
+    show,
+    toast,
+    web_link,
+)
+
+router = Router()
+
+TEXT_ROOM = 3400  # مجال لباقي كلام الشاشة ضمن حد تليگرام (4096)
+
+# الكليشات: (اسمها، الافتراضي، مفتاح الصورة، تقبل {name})
+TEXTS = {
+    "welcome": ("الترحيب الأول", WELCOME, "welcome_photo", True),
+    "main": ("كليشة القائمة الرئيسية", HOME, None, True),
+    "sub": ("كليشة الاشتراك الإجباري", JOIN, "sub_photo", False),
+    "about": ("نبذة «عن البوت»", ABOUT, "about_media", False),
+}
+DATES = {"exam": ("exam_date", "أول يوم وزاري", "يطلع للطلاب بالقائمة: كم يوم باقي."),
+         "results": ("results_date", "يوم النتائج", "يطلع خيار جاهز بكبسولة الزمن.")}
+
+
+class Setup(StatesGroup):
+    text = State()
+    channel = State()
+    channel_url = State()
+    channel_title = State()
+    date = State()
+    ai_limit = State()
+    link_title = State()
+    link_url = State()
+    page_title = State()
+    page_text = State()
+
+
+@router.callback_query(F.data == "settings_main")
+async def menu(call: CallbackQuery) -> None:
+    channels = await db.value("SELECT COUNT(*) FROM channels")
+    await show(call, "⚙️ <b>إعدادات البوت</b>", kb(
+        [btn("👋 الترحيب", "text_welcome", BLUE), btn("🏠 القائمة", "text_main", BLUE)],
+        [btn(f"📢 القنوات ({channels})", "set_channels", BLUE), btn("🔒 كليشة الاشتراك", "text_sub", BLUE)],
+        btn("ℹ️ قسم «عن البوت»", "set_about_us", BLUE),
+        [btn("📅 يوم الوزاري", "date_exam", BLUE), btn("🎓 يوم النتائج", "date_results", BLUE)],
+        btn(f"🤖 حد المساعد: {ai.daily_limit()} سؤال باليوم", "set_ai_limit", BLUE), back("owner_panel")))
+
+
+# ---------------------------------------------------------------- الكليشات
+
+@router.callback_query(F.data.regexp(r"^text_(welcome|main|sub|about)$"))
+async def text_screen(call: CallbackQuery, state: FSMContext) -> None:
+    key = call.data[5:]
+    name, default, photo, named = TEXTS[key]
+    await state.set_state(Setup.text)
+    await state.set_data({"key": key})
+    media = {None: "", "about_media": " أو صورة أو فيديو وياها كلام"}.get(photo, " أو صورة وياها كلام")
+    now = store.get(f"{key}_text", default)
+    if "<blockquote" not in now:  # تليگرام ما يقبل اقتباس داخل اقتباس
+        now = f"<blockquote expandable>{now}</blockquote>"
+    hint = "\nاكتب <code>{name}</code> وين ما تريد يطلع اسم الطالب." if named else ""
+    await show(call, f"✏️ <b>{name}</b>\n\n<b>الحالي:</b>\n{now}\n\n"
+                     f"دز نص جديد{media}. التنسيق (عريض، رابط…) يبقى مثل ما تكتبه.{hint}",
+               kb(btn("↩️ رجّع الافتراضي", f"text_reset_{key}", RED) if store.get(f"{key}_text") else None,
+                  back("settings_main", "✖️ إلغاء")))
+
+
+@router.message(Setup.text, F.text | F.photo | F.video)
+async def got_text(message: Message, state: FSMContext, user) -> None:
+    key = (await state.get_data()).get("key")
+    name, _, photo_key, _ = TEXTS[key]
+    if (message.photo and not photo_key) or (message.video and key != "about"):
+        await message.answer("⚠️ هالكليشة نص بس.")
+        return
+    text = message.html_text or ""
+    if len(text) > TEXT_ROOM:
+        await message.answer("⚠️ النص طويل هواية. خليه أقصر.")
+        return
+    if photo_key and (message.photo or message.video) and len(text) > CAPTION_LIMIT:
+        await message.answer("⚠️ الكلام ويه الصورة طويل. خليه أقصر شوية.")
+        return
+    if key == "about":
+        media = message.photo[-1].file_id if message.photo else message.video.file_id if message.video else None
+        store.set(about_text=text, about_media=media,
+                  about_media_type="photo" if message.photo else "video" if message.video else None)
+    else:
+        store.set(**{f"{key}_text": text})
+        if photo_key:
+            store.set(**{photo_key: message.photo[-1].file_id if message.photo else None})
+    await state.clear()
+    await message.answer(f"✅ انحفظت «{name}». هيج تطلع للطالب 👇")
+    if key == "welcome":
+        await screens.welcome(message, user)
+    elif key == "sub":
+        await screens.join(message, await membership.channels())
+    else:
+        await message.answer(screens.fill(text, user) if text else "(بدون نص)")
+    await message.answer("تريد تعدل شي ثاني؟", reply_markup=kb(back("settings_main", "⚙️ الإعدادات")))
+
+
+@router.callback_query(F.data.regexp(r"^text_reset_(welcome|main|sub|about)$"))
+async def reset_text(call: CallbackQuery) -> None:
+    key = call.data.rsplit("_", 1)[1]
+    store.set(**{f"{key}_text": None})
+    if key == "about":
+        store.set(about_media=None, about_media_type=None)
+    elif TEXTS[key][2]:
+        store.set(**{TEXTS[key][2]: None})
+    await toast(call, "↩️ رجعت الكليشة الافتراضية")
+    await menu(call)
+
+
+# ---------------------------------------------------------------- المواعيد وحد المساعد
+
+@router.callback_query(F.data.regexp(r"^date_(exam|results)$"))
+async def ask_date(call: CallbackQuery, state: FSMContext) -> None:
+    key, name, about = DATES[call.data[5:]]
+    now = store.get(key)
+    await state.set_data({"which": call.data[5:]})
+    await ask(call, state, Setup.date, f"📅 <b>{name}</b>\n{about}\n\nالحالي: <b>{now or 'ما محدد'}</b>\n"
+              "اكتب التاريخ يوم/شهر/سنة.", "settings_main",
+              btn("🗑 شيله", f"date_clear_{call.data[5:]}", RED) if now else None)
+
+
+@router.message(Setup.date, F.text)
+async def got_date(message: Message, state: FSMContext) -> None:
+    day = date_in(message.text)
+    if not day or day < clock.today():
+        await message.answer("⚠️ اكتب تاريخ جاي، مثال: <code>01/06/2027</code>")
+        return
+    key, name, _ = DATES[(await state.get_data())["which"]]
+    store.set(**{key: day.isoformat()})
+    await state.clear()
+    await message.answer(f"✅ {name}: <b>{day.isoformat()}</b>", reply_markup=kb(back("settings_main", "⚙️ الإعدادات")))
+
+
+@router.callback_query(F.data.regexp(r"^date_clear_(exam|results)$"))
+async def clear_date(call: CallbackQuery) -> None:
+    store.set(**{DATES[call.data.rsplit("_", 1)[1]][0]: None})
+    await menu(call)
+
+
+@router.callback_query(F.data == "set_ai_limit")
+async def ask_limit(call: CallbackQuery, state: FSMContext) -> None:
+    await ask(call, state, Setup.ai_limit, "🤖 كم سؤال مسموح لكل طالب باليوم؟ (من 1 إلى 200)", "settings_main")
+
+
+@router.message(Setup.ai_limit, F.text)
+async def got_limit(message: Message, state: FSMContext) -> None:
+    limit = number_in(message.text, 1, 200)
+    if limit is None:
+        await message.answer("⚠️ اكتب رقم من 1 إلى 200.")
+        return
+    store.set(ai_daily_limit=limit)
+    await state.clear()
+    await message.answer(f"✅ صار الحد {limit} سؤال.", reply_markup=kb(back("settings_main", "⚙️ الإعدادات")))
+
+
+# ---------------------------------------------------------------- قنوات الاشتراك
+
+@router.callback_query(F.data == "set_channels")
+async def channels(call: CallbackQuery) -> None:
+    rows = await membership.channels()
+    text = "📢 <b>قنوات الاشتراك الإجباري</b>\n\n"
+    text += "اضغط على القناة حتى تعدلها أو تحذفها." if rows else "ماكو قنوات. الطلاب يدخلون مباشرة."
+    await show(call, text, kb(
+        *[btn(f"📢 {row['title'] or row['channel_id']}", f"ch_open_{index}") for index, row in enumerate(rows)],
+        btn("➕ أضف قناة", "add_channel", GREEN), back("settings_main")))
+
+
+async def _channel(call: CallbackQuery):
+    rows, index = await membership.channels(), int(call.data.rsplit("_", 1)[1])
+    return rows[index] if index < len(rows) else None
+
+
+@router.callback_query(F.data.regexp(r"^ch_open_\d+$"))
+async def channel_screen(call: CallbackQuery) -> None:
+    row = await _channel(call)
+    if not row:
+        await channels(call)
+        return
+    index = call.data.rsplit("_", 1)[1]
+    await show(call, f"📢 <b>{esc(row['title'] or row['channel_id'])}</b>\n<code>{esc(row['channel_id'])}</code>\n"
+                     f"{esc(row['url'])}", kb([btn("✏️ اسم الزر", f"ch_title_{index}", BLUE),
+                                              btn("🗑 احذفها", f"ch_del_{index}", RED)], back("set_channels")))
+
+
+@router.callback_query(F.data.regexp(r"^ch_del_\d+$"))
+async def delete_channel(call: CallbackQuery) -> None:
+    row = await _channel(call)
+    if row:
+        await db.run("DELETE FROM channels WHERE channel_id = ?", row["channel_id"])
+        membership.reset()
+        await toast(call, "🗑 انحذفت القناة")
+    await channels(call)
+
+
+@router.callback_query(F.data.regexp(r"^ch_title_\d+$"))
+async def ask_channel_title(call: CallbackQuery, state: FSMContext) -> None:
+    row = await _channel(call)
+    if row:
+        await state.set_data({"channel": row["channel_id"]})
+        await ask(call, state, Setup.channel_title, "✏️ شنو ينكتب على زر القناة؟", "set_channels")
+
+
+@router.message(Setup.channel_title, F.text)
+async def got_channel_title(message: Message, state: FSMContext) -> None:
+    channel = (await state.get_data())["channel"]
+    await db.run("UPDATE channels SET title = ? WHERE channel_id = ?", clip(message.text, 50), channel)
+    await state.clear()
+    await message.answer("✅ انحفظ.", reply_markup=kb(back("set_channels", "📢 القنوات")))
+
+
+@router.callback_query(F.data == "add_channel")
+async def ask_channel(call: CallbackQuery, state: FSMContext) -> None:
+    await ask(call, state, Setup.channel,
+              "➕ <b>إضافة قناة</b>\n\n1️⃣ خلي البوت أدمن بالقناة.\n"
+              "2️⃣ دز معرفها (مثل <code>@mychannel</code>)، أو وجّه أي منشور منها لهنا.", "set_channels")
+
+
+@router.message(Setup.channel)
+async def got_channel(message: Message, state: FSMContext, bot: Bot) -> None:
+    origin = getattr(message.forward_origin, "chat", None)
+    raw = (message.text or "").strip()
+    url = web_link(raw) if raw and not raw.lstrip("-").isdigit() else None
+    target = origin.id if origin else raw if raw.lstrip("-").isdigit() else None
+    if target is None and url and "t.me/" in url and "+" not in url:
+        target = "@" + url.split("t.me/", 1)[1].split("/")[0].split("?")[0]
+    if target is None:
+        await message.answer("⚠️ دز معرف القناة مثل <code>@mychannel</code>، أو وجّه منشور منها.")
+        return
+    try:
+        chat = await bot.get_chat(target)
+        me = await bot.get_chat_member(chat.id, bot.id)
+    except TelegramAPIError:
+        await message.answer("⚠️ ما گدرت أوصل للقناة. تأكد من المعرف، وإن البوت أدمن بيها، وجرب مرة ثانية.")
+        return
+    if me.status not in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR):
+        await message.answer("⚠️ البوت مو أدمن بالقناة. ضيفه أدمن وارجع دزها.")
+        return
+    link = f"https://t.me/{chat.username}" if chat.username else chat.invite_link
+    if not link:
+        try:
+            link = (await bot.create_chat_invite_link(chat.id)).invite_link
+        except TelegramAPIError:
+            await state.set_data({"channel": str(chat.id), "title": chat.title})
+            await ask(message, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
+            return
+    await _save_channel(message, state, str(chat.id), link, chat.title)
+
+
+@router.message(Setup.channel_url, F.text)
+async def got_channel_url(message: Message, state: FSMContext) -> None:
+    url, data = web_link(message.text), await state.get_data()
+    if not url or "t.me/" not in url:
+        await message.answer("⚠️ دز رابط دعوة تليگرام، مثال: <code>https://t.me/+AbCdEf</code>")
+        return
+    await _save_channel(message, state, data["channel"], url, data["title"])
+
+
+async def _save_channel(message: Message, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
+    await db.run("INSERT OR REPLACE INTO channels (channel_id, url, title) VALUES (?, ?, ?)",
+                 channel_id, url, clip(title or "القناة", 50))
+    membership.reset()
+    await state.clear()
+    await message.answer(f"✅ انضافت <b>{esc(title or 'القناة')}</b>. من هسه لازم الطلاب يشتركون بيها.",
+                         reply_markup=kb(back("set_channels", "📢 القنوات")))
+
+
+# ---------------------------------------------------------------- عن البوت
+
+@router.callback_query(F.data == "set_about_us")
+async def about(call: CallbackQuery) -> None:
+    pages = await db.all("SELECT id, btn_title FROM about_bot_buttons ORDER BY id")
+    links = store.get("about_url_buttons", [])
+    color = store.get("about_color")
+    await show(call, "ℹ️ <b>قسم «عن البوت»</b>\n\nصفحات تنفتح داخل البوت، وأزرار روابط. اضغط على أي واحد حتى تحذفه.", kb(
+        btn("✏️ النبذة", "text_about", BLUE),
+        *[btn(f"🗑 صفحة: {page['btn_title']}", f"abt_del_{page['id']}", RED) for page in pages],
+        *[btn(f"🗑 رابط: {item['title']}", f"abt_unlink_{index}", RED) for index, item in enumerate(links)],
+        [btn("➕ صفحة", "abt_add_page", GREEN), btn("➕ رابط", "add_about_url", GREEN)],
+        [btn(("● " if color == value else "") + name, f"ab_color_{value or 'default'}", value)
+         for name, value in (("أزرق", BLUE), ("أخضر", GREEN), ("أحمر", RED), ("عادي", None))],
+        back("settings_main")))
+
+
+@router.callback_query(F.data.regexp(r"^ab_color_(primary|success|danger|default)$"))
+async def about_color(call: CallbackQuery) -> None:
+    color = call.data.rsplit("_", 1)[1]
+    store.set(about_color=None if color == "default" else color)
+    await toast(call, "🎨 تغير لون زر «عن البوت»")
+    await about(call)
+
+
+@router.callback_query(F.data == "add_about_url")
+async def ask_link_title(call: CallbackQuery, state: FSMContext) -> None:
+    await ask(call, state, Setup.link_title, "✍️ شنو اسم الزر؟ مثال: <i>قناة الأستاذ</i>", "set_about_us")
+
+
+@router.message(Setup.link_title, F.text)
+async def got_link_title(message: Message, state: FSMContext) -> None:
+    await state.set_data({"title": clip(message.text, 50)})
+    await ask(message, state, Setup.link_url, "🔗 دز الرابط.", "set_about_us")
+
+
+@router.message(Setup.link_url, F.text)
+async def got_link_url(message: Message, state: FSMContext) -> None:
+    url = web_link(message.text)
+    if not url:
+        await message.answer("⚠️ الرابط مو صحيح. مثال: <code>https://t.me/mychannel</code>")
+        return
+    title = (await state.get_data())["title"]
+    store.set(about_url_buttons=[*store.get("about_url_buttons", []), {"title": title, "url": url}])
+    await state.clear()
+    await message.answer("✅ انضاف الرابط.", reply_markup=kb(back("set_about_us", "ℹ️ عن البوت")))
+
+
+@router.callback_query(F.data.regexp(r"^abt_unlink_\d+$"))
+async def remove_link(call: CallbackQuery) -> None:
+    links, index = list(store.get("about_url_buttons", [])), int(call.data.rsplit("_", 1)[1])
+    if index < len(links):
+        links.pop(index)
+        store.set(about_url_buttons=links)
+        await toast(call, "🗑 انحذف الرابط")
+    await about(call)
+
+
+@router.callback_query(F.data == "abt_add_page")
+async def ask_page_title(call: CallbackQuery, state: FSMContext) -> None:
+    await ask(call, state, Setup.page_title, "✍️ شنو عنوان الصفحة؟ مثال: <i>أسئلة شائعة</i>", "set_about_us")
+
+
+@router.message(Setup.page_title, F.text)
+async def got_page_title(message: Message, state: FSMContext) -> None:
+    await state.set_data({"title": clip(message.text, 50)})
+    await ask(message, state, Setup.page_text, "📄 دز نص الصفحة. التنسيق يبقى مثل ما تكتبه.", "set_about_us")
+
+
+@router.message(Setup.page_text, F.text)
+async def got_page_text(message: Message, state: FSMContext) -> None:
+    if len(message.html_text) > TEXT_ROOM:
+        await message.answer("⚠️ النص طويل هواية. خليه أقصر، أو سويه صفحتين.")
+        return
+    title = (await state.get_data())["title"]
+    await db.run("INSERT INTO about_bot_buttons (btn_title, btn_content) VALUES (?, ?)", title, message.html_text)
+    await state.clear()
+    await message.answer("✅ انضافت الصفحة.", reply_markup=kb(back("set_about_us", "ℹ️ عن البوت")))
+
+
+@router.callback_query(F.data.regexp(r"^abt_del_\d+$"))
+async def remove_page(call: CallbackQuery) -> None:
+    await db.run("DELETE FROM about_bot_buttons WHERE id = ?", int(call.data.rsplit("_", 1)[1]))
+    await toast(call, "🗑 انحذفت الصفحة")
+    await about(call)

@@ -1,16 +1,25 @@
 # الأسرار
 .env
+.env.*
+!.env.example
 
 # بيانات الطلاب والإعدادات (تنولد وقت التشغيل)
+/data/
+/backups/
+/logs/
 *.db
 *.db-*
 *.sqlite*
-bot_settings.json
+*.zip
+*.broken
+/bot_settings.json*
 
 # بايثون والنظام
 __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
 .DS_Store
 __MACOSX/

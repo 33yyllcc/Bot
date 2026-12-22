@@ -1,0 +1,336 @@
+"""أدوات العرض: نص آمن، أزرار، صيغ العدد بالعربي، وعرض الشاشة بدون ما تموت."""
+
+import asyncio
+import contextlib
+import html
+import logging
+import re
+from contextvars import ContextVar
+from datetime import date
+from urllib.parse import urlsplit
+
+from aiogram import Bot
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
+)
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+from bot.database import db
+
+log = logging.getLogger(__name__)
+
+# الألوان إلها معنى واحد بكل البوت: أزرق = الطريق الأساسي، أخضر = ابدأ أو أضف أو وافق، أحمر = حذف أو طلوع.
+BLUE, GREEN, RED = "primary", "success", "danger"
+
+LINE = "━━━━━━━━━━━━━━"
+TEXT_LIMIT = 4096
+CAPTION_LIMIT = 1024
+
+
+# ---------------------------------------------------------------- النص
+
+def esc(value) -> str:
+    """أي نص كتبه إنسان يمر من هنا قبل ما ينعرض."""
+    return html.escape(str(value if value is not None else ""), quote=False)
+
+
+_FORMS = {
+    "day": ("يوم واحد", "يومين", "أيام", "يوم"),
+    "hour": ("ساعة وحدة", "ساعتين", "ساعات", "ساعة"),
+    "minute": ("دقيقة وحدة", "دقيقتين", "دقايق", "دقيقة"),
+    "point": ("نقطة وحدة", "نقطتين", "نقاط", "نقطة"),
+    "question": ("سؤال واحد", "سؤالين", "أسئلة", "سؤال"),
+    "task": ("مهمة وحدة", "مهمتين", "مهام", "مهمة"),
+    "badge": ("وسام واحد", "وسامين", "أوسمة", "وسام"),
+    "capsule": ("كبسولة وحدة", "كبسولتين", "كبسولات", "كبسولة"),
+    "member": ("عضو واحد", "عضوين", "أعضاء", "عضو"),
+    "student": ("طالب واحد", "طالبين", "طلاب", "طالب"),
+    "item": ("شي واحد", "شيئين", "أشياء", "شي"),
+}
+
+
+def count(number: int, kind: str) -> str:
+    one, two, few, many = _FORMS[kind]
+    if number == 1:
+        return one
+    if number == 2:
+        return two
+    return f"{number:,} {few if 3 <= number % 100 <= 10 else many}"
+
+
+def duration(minutes: int) -> str:
+    """75 تصير «ساعة و15 دقيقة»."""
+    hours, rest = divmod(int(minutes), 60)
+    if not hours:
+        return count(rest, "minute")
+    if not rest:
+        return count(hours, "hour")
+    return f"{'ساعة' if hours == 1 else count(hours, 'hour')} و{count(rest, 'minute')}"
+
+
+def bar(part: float, whole: float, width: int = 10) -> str:
+    share = 0 if whole <= 0 else max(0.0, min(1.0, part / whole))
+    full = round(share * width)
+    return "▰" * full + "▱" * (width - full)
+
+
+def short_name(full_name: str | None, fallback: str = "طالب") -> str:
+    """أول اسمين بس: هذا اللي يشوفه باقي الطلاب."""
+    return " ".join((full_name or fallback).split()[:2])
+
+
+def clip(text: str, size: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= size else text[: size - 1].rstrip() + "…"
+
+
+def chunks(text: str, limit: int = 3900) -> list[str]:
+    """يقسم النص الطويل على حدود الأسطر."""
+    parts, current = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if current:
+                parts.append(current)
+                current = ""
+            cut = limit
+            if "&" in line[limit - 8:limit] and ";" in line[limit:limit + 8]:
+                cut = line.rindex("&", 0, limit)  # ما نگص رمز مثل &lt; بالنص
+            parts.append(line[:cut])
+            line = line[cut:]
+        if len(current) + len(line) + 1 > limit:
+            parts.append(current)
+            current = line
+        else:
+            current = f"{current}\n{line}" if current else line
+    if current.strip():
+        parts.append(current)
+    return parts or [""]
+
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def number_in(text: str, low: int, high: int) -> int | None:
+    """رقم صحيح بين حدّين، أو None. يفهم الأرقام العربية."""
+    text = text.strip().translate(_ARABIC_DIGITS)
+    if not re.fullmatch(r"[0-9]{1,12}", text):
+        return None
+    value = int(text)
+    return value if low <= value <= high else None
+
+
+def date_in(text: str) -> date | None:
+    match = re.fullmatch(r"\s*(\d{1,2})\s*[/\-.\\]\s*(\d{1,2})\s*[/\-.\\]\s*(\d{4})\s*", text.translate(_ARABIC_DIGITS))
+    if not match:
+        return None
+    try:
+        return date(int(match[3]), int(match[2]), int(match[1]))
+    except ValueError:
+        return None
+
+
+def age_on(born: date, today: date) -> int:
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def person_name(text: str) -> str | None:
+    """اسم من كلمتين إلى خمس، حروف بس."""
+    words = text.split()
+    clean = " ".join(words)
+    if not 2 <= len(words) <= 5 or not 5 <= len(clean) <= 50:
+        return None
+    return clean if re.fullmatch(r"[^\W\d_]+(?:[ '\-ـ\u064b-\u0652]*[^\W\d_]*)*", clean) else None
+
+
+def web_link(text: str) -> str | None:
+    """يرتب الرابط ويتأكد منه. رابط غلط واحد يموّت القائمة كلها بتليگرام، فما ينحفظ."""
+    text = text.strip()
+    if re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,31}", text):
+        return f"https://t.me/{text[1:]}"
+    if not re.match(r"^[a-z]+://", text, re.I):
+        text = f"https://{text}"
+    if len(text) > 500 or re.search(r"\s", text):
+        return None
+    try:
+        parts = urlsplit(text)
+        host = (parts.hostname or "").encode("idna").decode()
+    except (ValueError, UnicodeError):
+        return None
+    if parts.scheme.lower() not in ("http", "https"):
+        return None
+    return text if re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]+", host, re.I) else None
+
+
+# ---------------------------------------------------------------- Markdown → HTML
+
+_MATH = {
+    r"\times": "×", r"\cdot": "·", r"\div": "÷", r"\pm": "±", r"\leq": "≤", r"\geq": "≥", r"\le": "≤", r"\ge": "≥",
+    r"\neq": "≠", r"\approx": "≈", r"\infty": "∞", r"\rightarrow": "→", r"\to": "→", r"\Rightarrow": "⇒",
+    r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\delta": "δ", r"\Delta": "Δ", r"\theta": "θ", r"\lambda": "λ",
+    r"\mu": "μ", r"\pi": "π", r"\rho": "ρ", r"\sigma": "σ", r"\omega": "ω", r"\Omega": "Ω", r"\degree": "°",
+    r"\int": "∫", r"\sum": "∑", r"\left": "", r"\right": "", r"\quad": " ", r"\,": " ", r"\;": " ",
+}
+_UP = str.maketrans("0123456789+-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ")
+_DOWN = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+
+
+def plain_math(text: str) -> str:
+    """رموز LaTeX اللي يكتبها الذكاء تصير رموز تنقرا بتليگرام."""
+    if "\\" not in text and "$" not in text and "^" not in text and "_{" not in text:
+        return text
+    text = re.sub(r"\\[\[\]()]|\$\$?", "", text)
+    text = re.sub(r"\\(?:text|mathrm|mathbf|boxed)\{([^{}]*)\}", r"\1", text)
+    for _ in range(3):
+        text = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
+        text = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", text)
+    for name in sorted(_MATH, key=len, reverse=True):
+        text = text.replace(name, _MATH[name])
+    text = re.sub(r"\^\{?([0-9n+\-]{1,4})\}?", lambda m: m[1].translate(_UP), text)
+    return re.sub(r"_\{([0-9+\-]{1,4})\}", lambda m: m[1].translate(_DOWN), text)
+
+
+def md_to_html(text: str) -> str:
+    """يحول تنسيق Markdown (جواب الذكاء، أو كليشة محفوظة من النسخة القديمة) إلى HTML سليم."""
+    kept: list[str] = []
+
+    def keep(piece: str) -> str:
+        kept.append(piece)
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = text.replace("\x00", "")
+    text = re.sub(r"```[^\n`]*\n?(.*?)```", lambda m: keep(f"<pre>{esc(m[1].strip())}</pre>"), text, flags=re.S)
+    text = re.sub(r"`([^`\n]+)`", lambda m: keep(f"<code>{esc(m[1])}</code>"), text)
+    text = esc(plain_math(text))
+    text = re.sub(
+        r"\[([^\]\n]+)\]\((https?://[^)\s\"]+)\)", lambda m: keep(f'<a href="{m[2]}">{m[1]}</a>'), text
+    )
+    text = re.sub(r"^#{1,6}\s*(.+?)\s*#*$", r"<b>\1</b>", text, flags=re.M)
+    text = re.sub(r"^(\s*)[*\-]\s+", r"\1• ", text, flags=re.M)
+    text = re.sub(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$", LINE, text, flags=re.M)
+    text = re.sub(r"\*\*(?=\S)([^\n]+?)(?<=\S)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<b>\1</b>", text)
+    text = re.sub(r"(?<![\w_@/])_(?=\S)([^_\n]+?)(?<=\S)_(?![\w_])", r"<i>\1</i>", text)
+    text = re.sub(r"<b>((?:(?!</?b>).)*)<b>(.*?)</b>((?:(?!</?b>).)*)</b>", r"<b>\1\2\3</b>", text)
+    return re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])], text)
+
+
+# ---------------------------------------------------------------- الأزرار
+
+def btn(text: str, to: str, style: str | None = None) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=clip(text, 60), callback_data=to, style=style)
+
+
+def link(text: str, url: str, style: str | None = None) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=clip(text, 60), url=url, style=style)
+
+
+def kb(*rows) -> InlineKeyboardMarkup:
+    """كل صف: زر، أو قائمة أزرار، أو None (ينشال)."""
+    keyboard = []
+    for row in rows:
+        cells = [row] if isinstance(row, InlineKeyboardButton) else [cell for cell in row or () if cell]
+        if cells:
+            keyboard.append(cells)
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def back(to: str = "home", text: str = "🔙 رجوع") -> InlineKeyboardButton:
+    return btn(text, to)
+
+
+HOME = btn("🏠 الرئيسية", "home")
+
+
+# ---------------------------------------------------------------- عرض الشاشات
+
+_answered: ContextVar[list | None] = ContextVar("answered", default=None)
+
+
+async def toast(call: CallbackQuery, text: str | None = None, alert: bool = False) -> None:
+    """تنبيه صغير فوق الشاشة. مرة وحدة لكل ضغطة."""
+    seen = _answered.get()
+    if seen is not None:
+        if seen:
+            return
+        seen.append(True)
+    with contextlib.suppress(TelegramBadRequest):  # الضغطة قديمة، تليگرام ما يقبل جوابها
+        await call.answer(clip(text, 190) if text else None, show_alert=alert)
+
+
+async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=None, video=None) -> None:
+    """يعرض شاشة: يعدل رسالة الزر إذا يگدر، وإلا يدز رسالة جديدة."""
+    bot = event.bot
+    media = photo or video
+    if isinstance(event, CallbackQuery):
+        chat_id, message = event.from_user.id, event.message
+        if isinstance(message, Message):
+            if message.text is not None and not media and len(text) <= TEXT_LIMIT:
+                try:
+                    await message.edit_text(text, reply_markup=markup)
+                    return
+                except TelegramBadRequest as error:
+                    reason = str(error).lower()
+                    if "not modified" in reason:
+                        return
+                    if "parse entities" in reason or "button" in reason:
+                        raise
+            else:
+                with contextlib.suppress(TelegramBadRequest):
+                    await message.delete()
+    else:
+        chat_id = event.chat.id
+
+    if media:
+        caption = text if len(text) <= CAPTION_LIMIT else None
+        send = bot.send_photo if photo else bot.send_video
+        await send(chat_id, media, caption=caption, reply_markup=markup if caption else None)
+        if caption:
+            return
+    await send_long(bot, chat_id, text, markup)
+
+
+async def send_long(bot: Bot, chat_id: int, text: str, markup=None) -> None:
+    parts = chunks(text) if len(text) > TEXT_LIMIT else [text]
+    for index, part in enumerate(parts, 1):
+        await bot.send_message(chat_id, part, reply_markup=markup if index == len(parts) else None)
+
+
+async def ask(event, state: FSMContext, step: State, text: str, cancel: str = "home", *rows) -> None:
+    """يطلب كتابة من المستخدم، ودايماً وياها زر إلغاء."""
+    await state.set_state(step)
+    await show(event, text, kb(*rows, back(cancel, "✖️ إلغاء")))
+
+
+# ---------------------------------------------------------------- الإرسال لناس ثانين
+
+async def deliver(send) -> str:
+    """يدز بدون ما يضيّع: ينتظر إذا تليگرام گال انتظر. يرجع sent أو blocked أو failed."""
+    for attempt in range(4):
+        try:
+            await send()
+            return "sent"
+        except TelegramRetryAfter as wait:
+            await asyncio.sleep(wait.retry_after + 0.5)
+        except TelegramForbiddenError:
+            return "blocked"
+        except TelegramBadRequest as error:
+            if "chat not found" in str(error).lower() or "user is deactivated" in str(error).lower():
+                return "blocked"
+            log.warning("رسالة انرفضت: %s", error)
+            return "failed"
+        except (TelegramNetworkError, TelegramServerError):
+            await asyncio.sleep(1 + attempt)
+    return "failed"
+
+
+async def notify(bot: Bot, user_id: int, text: str, markup=None) -> bool:
+    result = await deliver(lambda: bot.send_message(user_id, text, reply_markup=markup))
+    if result == "blocked":
+        await db.run("UPDATE users SET is_blocked = 1 WHERE user_id = ?", user_id)
+    return result == "sent"

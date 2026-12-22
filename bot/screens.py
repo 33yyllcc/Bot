@@ -1,0 +1,114 @@
+"""الشاشات اللي يحتاجها أكثر من قسم: الترحيب، الاشتراك، القائمة الرئيسية."""
+
+from datetime import date
+
+from aiogram.types import InlineKeyboardMarkup
+
+from bot import clock, paused, people, points
+from bot.database import db
+from bot.store import store
+from bot.texts import HOME as HOME_TEXT
+from bot.texts import JOIN, WELCOME
+from bot.ui import BLUE, GREEN, RED, bar, btn, count, esc, kb, link, short_name, show, web_link
+
+
+def fill(template: str, user) -> str:
+    """{name} بكليشات المالك تصير اسم الطالب."""
+    name = short_name(user["full_name"] or user["first_name"])
+    return template.replace("{name}", esc(name))
+
+
+async def welcome(event, user) -> None:
+    await show(event, fill(store.get("welcome_text", WELCOME), user), kb(btn("يلا نبدي 🚀", "start_journey", GREEN)),
+               photo=store.get("welcome_photo"))
+
+
+async def join(event, missing: list) -> None:
+    rows = [link(f"📢 {channel['title'] or f'القناة {place}'}", channel["url"], BLUE)
+            for place, channel in enumerate(missing, 1) if web_link(channel["url"] or "")]
+    await show(event, store.get("sub_text", JOIN), kb(*rows, btn("✅ تم الاشتراك", "verify_final", GREEN)),
+               photo=store.get("sub_photo"))
+
+
+def countdown() -> str | None:
+    """كم يوم باقي على الوزاري، إذا المالك حدد التاريخ."""
+    raw = store.get("exam_date")
+    if not raw:
+        return None
+    left = (date.fromisoformat(raw) - clock.today()).days
+    if left < 0:
+        return None
+    return "📅 <b>اليوم الوزاري!</b> الله يوفقك 🤍" if left == 0 else f"📅 باقي على الوزاري: <b>{count(left, 'day')}</b>"
+
+
+async def status_lines(user) -> str:
+    user_id, lines = user["user_id"], []
+    if line := countdown():
+        lines.append(line)
+    lines.append(f"🔥 ستريك: <b>{count(user['current_streak'] or 0, 'day')}</b>   "
+                 f"⭐ <b>{count(user['total_points'] or 0, 'point')}</b>")
+    timer = await db.one("SELECT * FROM study_timers WHERE user_id = ? AND phase != 'idle'", user_id)
+    if timer:
+        left = max(timer["ends_at"] - clock.epoch(), 0) // 60 + 1
+        name = "📖 تدرس هسه" if timer["phase"] == "study" else "☕ بالريست"
+        total = timer["study_minutes"] if timer["phase"] == "study" else timer["rest_minutes"]
+        lines.append(f"{name}: {bar(total - left, total)} باقي {count(left, 'minute')}")
+    tasks = await db.value("SELECT COUNT(*) FROM student_tasks WHERE user_id = ? AND is_completed = 0", user_id)
+    if tasks:
+        lines.append(f"📝 باقيلك {count(tasks, 'task')}")
+    return "\n".join(lines)
+
+
+async def dynamic_rows(parent_id: int, admin: bool) -> list:
+    """أزرار المالك. زر رابطه مو سليم ما ينعرض للطلاب، حتى ما يوگف القائمة."""
+    rows: dict[int, list] = {}
+    for item in await db.all("SELECT * FROM buttons WHERE parent_id = ? ORDER BY row_idx, col_idx, id", parent_id):
+        style = item["color"] if item["color"] in (BLUE, GREEN, RED) else None
+        if item["action_type"] == "url" and not admin:
+            url = web_link(item["url"] or "")
+            if not url:
+                continue
+            cell = link(item["name"], url, style)
+        else:
+            cell = btn(item["name"] or "زر", f"dynbtn_{item['id']}", style)
+        row = rows.setdefault(item["row_idx"] or 0, [])
+        if len(row) == 8:  # حد تليگرام بالصف الواحد
+            row = rows[max(rows) + 1] = []
+        row.append(cell)
+    return [rows[key] for key in sorted(rows)]
+
+
+async def unanswered_daily(user_id: int):
+    """آخر تحدي إذا الطالب بعده ما جاوبه."""
+    question = await db.one("SELECT * FROM daily_challenge ORDER BY id DESC LIMIT 1")
+    if question and not await db.value(
+            "SELECT 1 FROM daily_answers_log WHERE user_id = ? AND q_id = ?", user_id, question["id"]):
+        return question
+    return None
+
+
+async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
+    waiting = await unanswered_daily(user["user_id"])
+    exam = await paused.waiting(user["user_id"])
+    return kb(
+        btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
+        *await dynamic_rows(0, bool(role)),
+        btn("📝 الامتحانات", "exams_menu", BLUE),
+        btn("⭐ تحدي اليوم ينتظرك" if waiting else "⭐ تحدي اليوم", "daily_open", GREEN if waiting else None),
+        [btn("⏱ سشن دراسي", "timer_menu"), btn("✅ مهامي", "todo_menu")],
+        btn("🤖 المساعد الذكي", "ai_chat", BLUE),
+        [btn("🤝 شريكي ومجموعتي", "partner_menu"), btn("🎧 أجواء دراسية", "study_vibes")],
+        [btn("👤 حسابي", "my_account"), btn("🏆 الأوائل", "leaderboard")],
+        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))],
+        btn("➕ أضف زر هنا", "add_btn_to_0", GREEN) if role else None,
+        btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER)
+        else btn("🛠 لوحة الإدارة", "admin_panel", RED) if role else None,
+    )
+
+
+async def home(event, user, role: str | None) -> None:
+    user = await people.get(user["user_id"])
+    text = f"{fill(store.get('main_text', HOME_TEXT), user)}\n\n{await status_lines(user)}"
+    await show(event, text, await home_keyboard(user, role))
+    if user["is_registered"] and await points.bump(user["user_id"], "home") == 5:
+        await points.celebrate(event.bot, user["user_id"], "a40")

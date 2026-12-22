@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+.venv
+venv
+data
+backups
+logs
+tests
+*.db*
+*.zip
+bot_settings.json*
+**/__pycache__

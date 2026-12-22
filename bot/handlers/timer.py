@@ -1,0 +1,116 @@
+"""سشن دراسي: أوقات جاهزة أو على كيفك، ومؤقت يبين شگد باقي."""
+
+from aiogram import Bot, F, Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from bot import clock, points, study
+from bot.database import db
+from bot.ui import BLUE, GREEN, HOME, RED, ask, bar, btn, count, duration, kb, number_in, show, toast
+
+router = Router()
+
+
+class Custom(StatesGroup):
+    study = State()
+    rest = State()
+
+
+async def screen(event, user_id: int) -> None:
+    await points.visit(user_id, "timer")
+    timer = await study.timer_of(user_id)
+    if not timer:
+        today = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = ? AND session_date = ?",
+                               user_id, clock.day(), default=0)
+        text = "⏱ <b>سشن دراسي</b>\n\nاختار وقتك، وأنبهك يخلص وتبدي الريست."
+        if today:
+            text += f"\n\n📚 درست اليوم: <b>{duration(today)}</b>"
+        await show(event, text, kb(
+            [btn(f"{work}/{rest}", f"timer_go_{work}_{rest}", GREEN) for work, rest in study.PRESETS],
+            btn("✏️ وقت على كيفي", "timer_start_custom", BLUE), HOME))
+        return
+    left = max(timer["ends_at"] - clock.epoch(), 0)
+    total = timer["ends_at"] - timer["started_at"] if timer["phase"] == "study" else timer["rest_minutes"] * 60
+    name = "📖 <b>وقت الدراسة</b>" if timer["phase"] == "study" else "☕ <b>وقت الريست</b>"
+    await show(event, f"{name}\n\n{bar(total - left, total, 14)}\n⏳ باقي {count(left // 60 + 1, 'minute')}", kb(
+        btn("🔄 حدّث", "timer_menu", BLUE), btn("⏹ أوگف السشن", "timer_cancel", RED), HOME))
+
+
+@router.callback_query(F.data == "timer_menu")
+async def screen_button(call: CallbackQuery, user) -> None:
+    await screen(call, user["user_id"])
+
+
+@router.message(Command("timer"))
+async def screen_command(message: Message, state: FSMContext, user) -> None:
+    await state.clear()
+    await screen(message, user["user_id"])
+
+
+async def launch(event, bot: Bot, user_id: int, work: int, rest: int) -> None:
+    ended = await db.value("SELECT rest_ended_at FROM users WHERE user_id = ?", user_id, default=0)
+    await study.start(user_id, work, rest)
+    plan = f"📖 دراسة: {count(work, 'minute')}" + (f"\n☕ ريست: {count(rest, 'minute')}" if rest else "")
+    await show(event, f"🚀 <b>بدت السشن!</b>\n\n{plan}\n\nخلي التلفون بعيد وركّز. أنبهك أول ما يخلص الوقت.", kb(
+        btn("⏳ شگد باقي؟", "timer_menu", BLUE), HOME))
+    if clock.epoch() - ended <= 60:
+        await points.celebrate(bot, user_id, "a38")
+
+
+@router.callback_query(F.data.regexp(r"^timer_go_\d+_\d+$"))
+async def preset(call: CallbackQuery, bot: Bot, user) -> None:
+    work, rest = (int(part) for part in call.data.split("_")[2:])
+    if (work, rest) in study.PRESETS:
+        await launch(call, bot, user["user_id"], work, rest)
+
+
+@router.callback_query(F.data == "timer_restart")
+async def again(call: CallbackQuery, bot: Bot, user) -> None:
+    timer = await study.timer_of(user["user_id"])
+    plan = await study.last_plan(user["user_id"])
+    if not plan or (timer and timer["phase"] == "study"):
+        await screen(call, user["user_id"])
+        return
+    await launch(call, bot, user["user_id"], *plan)
+
+
+@router.callback_query(F.data == "timer_cancel")
+async def cancel(call: CallbackQuery, bot: Bot, user) -> None:
+    minutes, gained = await study.stop(user["user_id"])
+    if not minutes:
+        await toast(call, "وگفت السشن")
+        await screen(call, user["user_id"])
+        return
+    text = f"⏹ <b>وگفت السشن</b>\n\nانحسبتلك {count(minutes, 'minute')} دراسة."
+    await show(call, text + (f"\n⭐ +{count(gained, 'point')}" if gained else ""),
+               kb(btn("⏱ سشن جديدة", "timer_menu", BLUE), HOME))
+    await points.celebrate(bot, user["user_id"])
+
+
+@router.callback_query(F.data == "timer_start_custom")
+async def ask_study(call: CallbackQuery, state: FSMContext) -> None:
+    await ask(call, state, Custom.study, "📖 كم دقيقة تريد تدرس؟ (من 5 إلى 240)", "timer_menu")
+
+
+@router.message(Custom.study, F.text)
+async def got_study(message: Message, state: FSMContext) -> None:
+    work = number_in(message.text, *study.STUDY_RANGE)
+    if work is None:
+        await message.answer("⚠️ اكتب رقم من 5 إلى 240.")
+        return
+    await state.update_data(work=work)
+    await ask(message, state, Custom.rest, "☕ وكم دقيقة ريست؟ (من 0 إلى 60)", "timer_menu")
+
+
+@router.message(Custom.rest, F.text)
+async def got_rest(message: Message, state: FSMContext, bot: Bot, user) -> None:
+    rest = number_in(message.text, *study.REST_RANGE)
+    if rest is None:
+        await message.answer("⚠️ اكتب رقم من 0 إلى 60.")
+        return
+    work = (await state.get_data())["work"]
+    await state.clear()
+    await launch(message, bot, user["user_id"], work, rest)
+
