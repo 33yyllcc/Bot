@@ -18,7 +18,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, clock, membership
+from bot import alerts, app, broadcaster, clock, membership, ui
 from bot.config import config
 from bot.database import db
 from bot.handlers import board
@@ -43,6 +43,9 @@ def html_problem(text: str) -> str | None:
         elif not opened or opened.pop() != tag:
             return f"can't parse entities: unexpected end tag {tag}"
     return f"can't parse entities: can't find end of {opened[-1]}" if opened else None
+
+
+EFFECT_IDS = {name: list(ids) for name, ids in ui.EFFECTS.items()}
 
 
 class FakeTelegram(BaseSession):
@@ -319,6 +322,8 @@ def data_dir(tmp_path):
     membership.reset()
     board.forget_kept()
     alerts._last.clear()
+    for name, ids in EFFECT_IDS.items():  # اختبار يرفض حركة ما يأثر على اللي بعده
+        ui.EFFECTS[name][:] = ids
     return tmp_path
 
 
