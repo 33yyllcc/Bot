@@ -17,7 +17,7 @@ def path() -> Path:
 
 def how() -> str:
     """الأمر اللي يغيرها: على السيرفر المنصّب «bait settings»."""
-    return "sudo bait settings" if os.environ.get("INVOCATION_ID") else "python main.py setup"
+    return "sudo bait settings" if os.environ.get("BAIT_SERVICE") else "python main.py setup"
 
 
 def read() -> None:

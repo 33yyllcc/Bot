@@ -123,12 +123,13 @@ def test_cancel_changes_nothing(screen, monkeypatch):
     assert not screen.file.exists()
 
 
-def test_a_service_without_settings_says_what_to_do(tmp_path):
+@pytest.mark.parametrize(("extra", "command"), [({}, "python main.py setup"), ({"BAIT_SERVICE": "1"}, "sudo bait settings")])
+def test_without_settings_it_says_what_to_do(tmp_path, extra, command):
     env = {key: value for key, value in os.environ.items() if key not in vault.NAMES} | {
-        "BAIT_SECRETS": str(tmp_path / "none"), "DATA_DIR": str(tmp_path)}
+        "BAIT_SECRETS": str(tmp_path / "none"), "DATA_DIR": str(tmp_path)} | extra
     result = subprocess.run([sys.executable, "main.py"], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                             capture_output=True, text=True, timeout=30)
-    assert result.returncode == 1 and "python main.py setup" in result.stderr
+    assert result.returncode == 1 and command in result.stderr
 
 
 @pytest.mark.parametrize("script", ["install.sh", "deploy/bait"])

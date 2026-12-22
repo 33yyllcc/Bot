@@ -8,7 +8,7 @@ Wants=network-online.target
 User=bait
 # الأسرار: يقراها systemd نفسه ويسلمها للبوت. البوت ومجلده ما يوصلون للملف.
 EnvironmentFile=/etc/bait-alsades/secrets
-Environment=DATA_DIR=/var/lib/bait-alsades PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=BAIT_SERVICE=1 DATA_DIR=/var/lib/bait-alsades PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WorkingDirectory=/opt/bait-alsades/app
 ExecStart=/opt/bait-alsades/venv/bin/python main.py
 Restart=always
