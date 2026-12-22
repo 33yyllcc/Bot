@@ -46,6 +46,8 @@ async def test_from_nothing_to_a_lecture(world, admin, ali):
     assert "3 محاضرات" in admin.screen
 
     await ali.press("exams_menu")
+    assert "ما نزلت امتحانات" in ali.screen  # المحاضرات ما تبين بقسم الامتحانات
+    await ali.press("lectures_menu")
     assert [b.text for b in ali.buttons() if "📘" in b.text] == ["📘 الفيزياء"]  # المواد الفارغة ما تبين للطالب
     await ali.tap("الفيزياء")
     assert [b.text for b in ali.buttons() if "📑" in b.text] == ["📑 الفصل الثاني"]

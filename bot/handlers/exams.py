@@ -242,7 +242,7 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
         if data["first"] and (beaten := await ahead_of(data["quiz"], call.from_user.id, share)):
             lines.append(f"📊 أحسن من {beaten}% من اللي حلّوه")
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
-    markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("📚 المواد", "exams_menu"), HOME])
+    markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("✍️ الامتحانات", "exams_menu"), HOME])
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
     body = "\n".join(lines)
     if review:

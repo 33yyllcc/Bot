@@ -60,13 +60,18 @@ async def children(code: str) -> list:
     return []
 
 
-async def filled() -> set[str]:
-    """الأماكن اللي بيها شي للطالب. الفصل الفارغ ما ينعرض إله."""
+async def filled(kind: str | None = None) -> set[str]:
+    """الأماكن اللي بيها شي للطالب: امتحانات (quizzes)، محاضرات (lectures)، أو أي واحد منهن. الفارغ ما ينعرض."""
+    assert kind in (None, "quizzes", "lectures")
+    parts = {
+        "quizzes": """SELECT subject_id, chapter_id, topic_id FROM quizzes q
+                      WHERE EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)""",
+        "lectures": """SELECT subject_id, chapter_id, topic_id FROM lectures l
+                       WHERE EXISTS (SELECT 1 FROM lecture_files WHERE lecture_id = l.id)""",
+    }
+    items = " UNION ALL ".join(parts[key] for key in ([kind] if kind else parts))
     rows = await db.all(
-        """WITH items AS (
-               SELECT subject_id, chapter_id, topic_id FROM quizzes q
-               WHERE EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)
-               UNION ALL SELECT subject_id, chapter_id, topic_id FROM lectures),
+        f"""WITH items AS ({items}),
            in_topics AS (SELECT topic_id AS id FROM items WHERE topic_id IS NOT NULL),
            in_chapters AS (SELECT chapter_id AS id FROM items WHERE chapter_id IS NOT NULL
                            UNION SELECT chapter_id FROM topics WHERE id IN in_topics),

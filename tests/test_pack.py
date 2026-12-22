@@ -62,6 +62,48 @@ async def test_a_whole_subject_in_one_tap(world, admin, ali):
     assert "متسعات (2): سؤال" in ali.screen and "&lt; 5" in ali.screen
 
 
+async def test_exams_and_lectures_are_two_sections(world, admin, ali):
+    await send(world, admin, book())
+    await admin.tap("أضفها للبوت")
+    await db.run("INSERT INTO exams.lectures (id, title, chapter_id) VALUES (1, 'شرح الفصل الثاني', 2)")
+    await db.run("INSERT INTO exams.lecture_files (lecture_id, msg_type, file_id) VALUES (1, 'document', 'PDF')")
+    await ali.say("/menu")
+    assert [b.text for b in ali.buttons() if "المحاضرات" in b.text or "الامتحانات" in b.text] == [
+        "📚 المحاضرات", "✍️ الامتحانات"]
+    await ali.tap("الامتحانات")
+    assert "<b>الامتحانات</b>" in ali.screen
+    await ali.tap("الفيزياء")
+    await ali.tap("الفصل الثاني")
+    assert [b.text for b in ali.buttons()][:2] == ["✍️ فصل 2 (1)", "✍️ فصل 2 (2)"] and "شرح" not in str(ali.buttons())
+    await ali.say("/menu")
+    await ali.tap("المحاضرات")
+    assert "<b>المحاضرات</b>" in ali.screen
+    await ali.tap("الفيزياء")
+    assert [b.text for b in ali.buttons() if "📑" in b.text] == ["📑 الفصل الثاني"]  # الفصل الأول ما بي محاضرات
+    await ali.tap("الفصل الثاني")
+    assert [b.text for b in ali.buttons()][0].endswith("شرح الفصل الثاني") and "فصل 2 (1)" not in str(ali.buttons())
+    await ali.tap("رجوع")
+    assert "<b>المحاضرات</b>" in ali.screen and "📑 الفصل الثاني" in str(ali.buttons())
+
+
+async def test_every_button_has_its_own_row_and_long_names_are_written_in_full(world, admin, ali):
+    long = "تفاعلات الألديهايدات والكيتونات والتمييز بينهما"
+    pack = book()
+    pack["chapters"][0]["topics"][0]["name"] = long
+    await send(world, admin, pack)
+    await admin.tap("أضفها للبوت")
+    await ali.press("exams_menu")
+    await ali.tap("الفيزياء")
+    assert all(len(row) == 1 for row in ali.messages[-1].reply_markup.inline_keyboard[:-1])
+    await ali.tap("الفصل الأول")
+    rows = ali.messages[-1].reply_markup.inline_keyboard
+    assert all(len(row) == 1 for row in rows[:-1]) and len(rows) == 5  # زر فوق زر، وآخر صف رجوع والرئيسية
+    assert f"<b>1.</b> 📌 {long}" in ali.screen and "<b>3.</b> ✍️ فصل 1 (1)" in ali.screen
+    assert rows[0][0].text.startswith("1. تفاعلات") and rows[1][0].text == "2. العوازل"
+    await ali.tap("1. تفاعلات")
+    assert long in ali.screen and [b.text for b in ali.buttons()][:2] == ["✍️ متسعات (1)", "✍️ متسعات (2)"]
+
+
 async def test_sending_it_again_adds_only_what_is_new(world, admin):
     await send(world, admin, book())
     await admin.tap("أضفها للبوت")

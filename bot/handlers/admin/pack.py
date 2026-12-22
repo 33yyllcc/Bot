@@ -50,6 +50,6 @@ async def add(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
              f"✍️ {count(report['exams'], 'exam')}   ❓ {count(report['questions'], 'question')}"]
     if report["skipped"]:
         lines.append(f"⏭ {count(report['skipped'], 'exam')} موجودة من قبل، ما تكررت.")
-    lines += ["", "الطلاب يشوفونها من هسه بـ 📚 المواد."]
+    lines += ["", "الطلاب يشوفونها من هسه بـ ✍️ الامتحانات."]
     await show(call, "\n".join(lines), kb(btn("🗂 شوفها وعدّل", f"mg_{report['code']}", BLUE),
                                           back("admin_panel", "🛠 لوحة الإدارة")))

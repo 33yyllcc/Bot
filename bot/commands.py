@@ -11,7 +11,8 @@ from bot.database import db
 
 STUDENT = [
     BotCommand(command="menu", description="القائمة الرئيسية"),
-    BotCommand(command="study", description="المواد: محاضرات وامتحانات"),
+    BotCommand(command="lectures", description="المحاضرات"),
+    BotCommand(command="exams", description="الامتحانات"),
     BotCommand(command="timer", description="سشن دراسي"),
     BotCommand(command="tasks", description="مهامي"),
     BotCommand(command="cancel", description="إلغاء اللي دا تسويه"),

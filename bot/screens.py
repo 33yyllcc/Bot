@@ -117,7 +117,7 @@ async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     return kb(
         btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
         *await dynamic_rows(0),
-        btn("📚 المواد: محاضرات وامتحانات", "exams_menu", BLUE),
+        [btn("📚 المحاضرات", "lectures_menu", BLUE), btn("✍️ الامتحانات", "exams_menu", BLUE)],
         [btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else btn("⭐ تحدي اليوم", "daily_open", BLUE),
          btn("⏱ سشن دراسي", "timer_menu", BLUE)],
         [btn("✅ مهامي", "todo_menu", BLUE), btn("🤝 ربعي", "partner_menu", BLUE)],

@@ -1,6 +1,7 @@
-"""المواد: الطالب يختار مادته وفصله، ويلگه محاضراته وامتحاناته سوا."""
+"""قسم الامتحانات وقسم المحاضرات: كل واحد بقائمته. الطالب يختار المادة، الفصل، الموضوع."""
 
 import asyncio
+from dataclasses import dataclass
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -16,60 +17,104 @@ from bot.ui import BLUE, GREEN, HOME, back, btn, deliver, esc, kb, show, toast
 router = Router()
 
 OLD_BUTTONS = {"st_chaps": "s", "st_tops": "c", "st_quiz": "t"}  # أزرار برسائل قبل التحديث
+LONG = 26  # اسم أطول من هذا ينقص بالزر، فتنكتب الأسماء كاملة ومرقمة بالرسالة
 
 
-async def subjects(event, user) -> None:
+@dataclass(frozen=True)
+class Section:
+    kind: str  # الجدول اللي يملي القسم
+    menu: str  # زر فتح القسم
+    place: str  # بادئة زر المكان
+    title: str
+    ask: str
+    empty: str
+
+
+EXAMS = Section("quizzes", "exams_menu", "pl_", "✍️ <b>الامتحانات</b>", "أي مادة نمتحن بيها؟",
+                "بعدها ما نزلت امتحانات. ارجعلنا قريب.")
+LECTURES = Section("lectures", "lectures_menu", "lp_", "📚 <b>المحاضرات</b>", "أي مادة ندرس؟",
+                   "بعدها ما نزلت محاضرات. ارجعلنا قريب.")
+
+
+def listing(items: list[tuple[str, str, str, str | None]]) -> tuple[list[str], list]:
+    """كل عنصر (رمز، اسم، وجهة، لون). زر فوق زر، وإذا اسم طويل تنكتب الأسماء كاملة ومرقمة بالرسالة."""
+    if not any(len(name) > LONG for _, name, _, _ in items):
+        return [], [btn(f"{icon} {name}", to, style) for icon, name, to, style in items]
+    lines = [f"<b>{n}.</b> {icon} {esc(name)}" for n, (icon, name, _, _) in enumerate(items, 1)]
+    return lines, [btn(f"{n}. {name}", to, style) for n, (_, name, to, style) in enumerate(items, 1)]
+
+
+async def subjects(event, user, section: Section = EXAMS) -> None:
     await points.visit(user["user_id"], "exams")
-    filled = await library.filled()
+    filled = await library.filled(section.kind)
     rows = [row for row in await library.children("") if row["code"] in filled]
     if not rows:
-        await show(event, "📚 <b>المواد</b>\n\nبعدها ما نزلت محاضرات ولا امتحانات. ارجعلنا قريب.", kb(HOME))
+        await show(event, f"{section.title}\n\n{section.empty}", kb(HOME))
         return
-    cells = [btn(f"📘 {row['name']}", f"pl_{row['code']}", BLUE) for row in rows]
-    await show(event, "📚 <b>المواد</b>\n\nمحاضرات وامتحانات كل مادة. شنو ندرس اليوم؟",
-               kb(*[cells[i:i + 2] for i in range(0, len(cells), 2)], HOME))
+    lines, cells = listing([("📘", row["name"], section.place + row["code"], BLUE) for row in rows])
+    await show(event, "\n".join([section.title, "", *lines, *([""] if lines else []), section.ask]), kb(*cells, HOME))
 
 
-@router.message(Command("exams", "study"))
-async def subjects_command(message: Message, state: FSMContext, user) -> None:
+@router.message(Command("exams"))
+async def exams_command(message: Message, state: FSMContext, user) -> None:
     await state.clear()
-    await subjects(message, user)
+    await subjects(message, user, EXAMS)
+
+
+@router.message(Command("lectures", "study"))
+async def lectures_command(message: Message, state: FSMContext, user) -> None:
+    await state.clear()
+    await subjects(message, user, LECTURES)
 
 
 @router.callback_query(F.data == "exams_menu")
-async def subjects_button(call: CallbackQuery, user) -> None:
-    await subjects(call, user)
+async def exams_button(call: CallbackQuery, user) -> None:
+    await subjects(call, user, EXAMS)
 
 
-async def quiz_buttons(code: str, user_id: int) -> list:
+@router.callback_query(F.data == "lectures_menu")
+async def lectures_button(call: CallbackQuery, user) -> None:
+    await subjects(call, user, LECTURES)
+
+
+async def quiz_items(code: str, user_id: int) -> list:
     """الامتحانات اللي بيها أسئلة، وياها أحسن نتيجة للطالب."""
     best = {row["target_id"]: row["best"] for row in await db.all(
         """SELECT target_id, MAX(score * 100 / total_questions) AS best FROM scores_history
            WHERE user_id = ? AND finished = 1 AND total_questions > 0 GROUP BY target_id""", user_id)}
-    return [btn(f"✅ {row['name']} · {best[row['id']]}%" if row["id"] in best else f"✍️ {row['name']}",
-                f"st_start_{row['id']}", GREEN) for row in await library.quizzes(code) if row["n"]]
+    return [("✅", f"{row['name']} · {best[row['id']]}%", f"st_start_{row['id']}", GREEN) if row["id"] in best
+            else ("✍️", row["name"], f"st_start_{row['id']}", GREEN)
+            for row in await library.quizzes(code) if row["n"]]
 
 
-@router.callback_query(F.data.regexp(r"^(pl_[sct]\d+|st_(chaps|tops|quiz)_\d+)$"))
+async def lecture_items(code: str, user_id: int) -> list:
+    opened = {row["key"] for row in await db.all(
+        "SELECT key FROM counters WHERE user_id = ? AND key LIKE 'lecture:%'", user_id)}
+    return [("☑️" if f"lecture:{row['id']}" in opened else row["icon"], row["title"], f"lec_{row['id']}", None)
+            for row in await library.lectures(code)]
+
+
+@router.callback_query(F.data.regexp(r"^((pl|lp)_[sct]\d+|st_(chaps|tops|quiz)_\d+)$"))
 async def open_place(call: CallbackQuery, user) -> None:
     name, _, number = call.data.rpartition("_")
+    section = LECTURES if name == "lp" else EXAMS
     code = OLD_BUTTONS[name] + number if name in OLD_BUTTONS else number
     spot = await library.place(code)
     if not spot:
-        await subjects(call, user)
+        await subjects(call, user, section)
         return
-    filled = await library.filled()
-    inside = [btn(f"{'📑' if code[0] == 's' else '📌'} {row['name']}", f"pl_{row['code']}", BLUE)
-              for row in await library.children(code) if row["code"] in filled]
-    opened = {row["key"] for row in await db.all(
-        "SELECT key FROM counters WHERE user_id = ? AND key LIKE 'lecture:%'", user["user_id"])}
-    lectures = [btn(f"{'☑️' if 'lecture:' + str(row['id']) in opened else row['icon']} {row['title']}",
-                    f"lec_{row['id']}") for row in await library.lectures(code)]
-    exams = await quiz_buttons(code, user["user_id"])
-    guide = [line for line, there in (("📚 المحاضرات: اضغط وتوصلك.", lectures),
-                                      ("✍️ الامتحانات: بعد ما تدرس.", exams)) if there]
-    await show(call, f"📘 <b>{esc(spot.path)}</b>\n\n" + ("\n".join(guide) or ("اختار 👇" if inside else "بعده فارغ.")),
-               kb(*inside, *lectures, *exams, [back(f"pl_{spot.parent}" if spot.parent else "exams_menu"), HOME]))
+    filled = await library.filled(section.kind)
+    items = [("📑" if code[0] == "s" else "📌", row["name"], section.place + row["code"], BLUE)
+             for row in await library.children(code) if row["code"] in filled]
+    own = await (quiz_items if section is EXAMS else lecture_items)(code, user["user_id"])
+    lines, cells = listing(items + own)
+    if not lines:
+        lines = [("اختار الامتحان 👇" if section is EXAMS else "اضغط على المحاضرة وتوصلك 👇") if own
+                 else "اختار 👇" if items else "بعده فارغ."]
+    elif own or items:
+        lines += ["", "اضغط رقم اللي تريده 👇"]
+    await show(call, "\n".join([section.title, f"📘 {esc(spot.path)}", "", *lines]),
+               kb(*cells, [back(section.place + spot.parent if spot.parent else section.menu), HOME]))
 
 
 @router.callback_query(F.data.regexp(r"^lec_\d+$"))
@@ -85,7 +130,7 @@ async def open_lecture(call: CallbackQuery, bot: Bot, user) -> None:
     await points.bump(user_id, f"lecture:{row['id']}", "")
     exams = [btn("✍️ اختبر نفسك", f"pl_{code}", GREEN)] if any(quiz["n"] for quiz in await library.quizzes(code)) else []
     await bot.send_message(user_id, f"👆 <b>{esc(row['title'])}</b>", reply_markup=kb(
-        exams, btn("⏱ أبدي سشن وأدرسها", "timer_menu"), [back(f"pl_{code}"), HOME]))
+        exams, btn("⏱ أبدي سشن وأدرسها", "timer_menu"), [back(f"lp_{code}"), HOME]))
 
 
 async def send_files(bot: Bot, user_id: int, files: list) -> None:
