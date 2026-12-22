@@ -171,6 +171,7 @@ async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
         btn("🙋 أدخل السشن", f"rc_in_{code}"),
         [btn("🔥 شجّعهم", f"rc_fire_{code}"),
          btn("✋ موجود" if room["phase"] == "rest" else "👤 وضعي", f"rc_me_{code}")] if room["began_at"] else None,
+        btn("🧠 مسابقة سريعة", "rq_new") if boss and room["phase"] == "rest" else None,
         boss)
 
 

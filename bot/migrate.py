@@ -89,6 +89,23 @@ CREATE TABLE IF NOT EXISTS room_people (
     PRIMARY KEY (room_id, user_id));
 CREATE TABLE IF NOT EXISTS room_cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, chat_id INTEGER, message_id INTEGER, inline_id TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS contests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, thread_id INTEGER, code TEXT DEFAULT '', by_id INTEGER,
+    questions TEXT, n INTEGER DEFAULT 0, poll_id TEXT, message_id INTEGER, right_option INTEGER, sent_ms INTEGER,
+    answers INTEGER DEFAULT 0, silent INTEGER DEFAULT 0, next_at INTEGER, ended_at INTEGER);
+CREATE TABLE IF NOT EXISTS contest_scores (
+    contest_id INTEGER, user_id INTEGER, name TEXT, good INTEGER DEFAULT 0, bad INTEGER DEFAULT 0,
+    ms INTEGER DEFAULT 0, last_n INTEGER DEFAULT 0, PRIMARY KEY (contest_id, user_id));
+CREATE TABLE IF NOT EXISTS mistakes (
+    user_id INTEGER, question_id INTEGER, stage INTEGER DEFAULT 0, due TEXT, at INTEGER,
+    PRIMARY KEY (user_id, question_id));
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, day INTEGER, at TEXT, date TEXT, title TEXT, told TEXT);
+CREATE TABLE IF NOT EXISTS decks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, code TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id INTEGER, front TEXT, back TEXT, box INTEGER DEFAULT 0, due TEXT,
+    seen INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS chats (
     chat_id INTEGER PRIMARY KEY, title TEXT, active INTEGER DEFAULT 1, hidden INTEGER DEFAULT 0, added_by INTEGER,
     added_at INTEGER, study INTEGER DEFAULT 25, rest INTEGER DEFAULT 5, rounds INTEGER DEFAULT 4,
@@ -178,6 +195,14 @@ CREATE INDEX IF NOT EXISTS idx_rooms_chat ON rooms(chat_id, ended_at);
 CREATE INDEX IF NOT EXISTS idx_rooms_ended ON rooms(ended_at);
 CREATE INDEX IF NOT EXISTS idx_room_people_user ON room_people(user_id, state);
 CREATE INDEX IF NOT EXISTS idx_room_cards ON room_cards(room_id);
+CREATE INDEX IF NOT EXISTS idx_contests_chat ON contests(chat_id, ended_at);
+CREATE INDEX IF NOT EXISTS idx_contests_poll ON contests(poll_id);
+CREATE INDEX IF NOT EXISTS idx_mistakes_due ON mistakes(user_id, due);
+CREATE INDEX IF NOT EXISTS idx_lessons_user ON lessons(user_id);
+CREATE INDEX IF NOT EXISTS idx_lessons_day ON lessons(day, at);
+CREATE INDEX IF NOT EXISTS idx_lessons_date ON lessons(date);
+CREATE INDEX IF NOT EXISTS idx_decks_user ON decks(user_id);
+CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, due);
 CREATE INDEX IF NOT EXISTS exams.idx_scores_user ON scores_history(user_id, target_id);
 CREATE INDEX IF NOT EXISTS exams.idx_questions_quiz ON questions(quiz_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_subject ON quizzes(subject_id);

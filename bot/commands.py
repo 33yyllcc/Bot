@@ -20,6 +20,7 @@ STUDENT = [
 ]
 IN_GROUPS = [
     BotCommand(command="session", description="📚 سشن دراسي للكروب"),
+    BotCommand(command="quiz", description="🧠 مسابقة أسئلة بالكروب"),
     BotCommand(command="top", description="🏆 توب الكروب"),
 ]
 STAFF = [BotCommand(command="add", description="➕ إضافة محاضرات وأسئلة"), *STUDENT]

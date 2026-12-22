@@ -7,7 +7,7 @@ import io
 import re
 import zipfile
 
-from bot.ui import _ARABIC_DIGITS, clip
+from bot.ui import ARABIC_DIGITS, clip
 
 QUESTION_ROOM, OPTION_ROOM, WHY_ROOM, MAX_OPTIONS = 900, 200, 600, 4
 TRUE, FALSE = "صح", "خطأ"
@@ -96,7 +96,7 @@ def _asks(line: str) -> bool:
 
 def _split_numbered(block: list[str]) -> list[list[str]]:
     """أسئلة مرقمة ورا بعض بدون سطر فارغ، وخياراتها بحروف أو شخطات."""
-    starts = [place for place, line in enumerate(block) if _NUMBERED.match(line.translate(_ARABIC_DIGITS))]
+    starts = [place for place, line in enumerate(block) if _NUMBERED.match(line.translate(ARABIC_DIGITS))]
     marked = any(_marked(line) for line in block)
     if len(starts) < 2 or starts[0] != 0 or not (marked or all(_asks(block[place]) for place in starts)):
         return [block]
@@ -105,7 +105,7 @@ def _split_numbered(block: list[str]) -> list[list[str]]:
 
 
 def _without_number(line: str) -> str:
-    match = _NUMBERED.match(line.translate(_ARABIC_DIGITS))
+    match = _NUMBERED.match(line.translate(ARABIC_DIGITS))
     return line[match.end():].strip() if match else line.strip()
 
 
@@ -118,7 +118,7 @@ def _read_block(lines: list[str]) -> dict:
         return _true_or_false(_without_number(lines[0]), answer)
 
     marks = [place for place, line in enumerate(lines) if place and (_LETTERED.match(line) or _DASHED.match(line))]
-    numbered = [place for place, line in enumerate(lines) if place and _NUMBERED.match(line.translate(_ARABIC_DIGITS))]
+    numbered = [place for place, line in enumerate(lines) if place and _NUMBERED.match(line.translate(ARABIC_DIGITS))]
     asks = [place for place, line in enumerate(lines) if _asks(line)]
     first = marks[0] if marks else numbered[0] if numbered else len(lines)
     asked = [place for place in asks if place < first and place + 1 < len(lines)]

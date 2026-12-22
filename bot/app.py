@@ -29,7 +29,8 @@ from bot.ui import notify
 log = logging.getLogger(__name__)
 
 # العضوية: حتى نعرف أول ما طالب يشترك بقناة، أو يحظر البوت
-UPDATES = ["message", "callback_query", "chat_member", "my_chat_member", "inline_query", "chosen_inline_result"]
+UPDATES = ["message", "callback_query", "chat_member", "my_chat_member", "inline_query", "chosen_inline_result",
+           "poll_answer"]
 
 
 def setup_logs() -> None:

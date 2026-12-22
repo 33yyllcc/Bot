@@ -7,7 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery
 
-from bot import clock, invites, library, paused, people, points
+from bot import clock, invites, library, mistakes, paused, people, points
 from bot.database import db
 from bot.handlers.invite import close_dare
 from bot.ui import BLUE, HOME, LINE, RED, back, bar, btn, chunks, count, esc, fixed, kb, link, show, toast
@@ -15,6 +15,7 @@ from bot.ui import BLUE, HOME, LINE, RED, back, bar, btn, chunks, count, esc, fi
 router = Router()
 
 LETTERS = ("أ", "ب", "ج", "د")
+QUICK_A_DAY = 10  # نقاط الامتحان السريع باليوم
 SHORT = 24  # خيار أطول من هذا ينكتب بالرسالة، والزر يصير حرف
 TRACK = 12  # لحد هالعدد كل سؤال إله نقطة ملونة
 
@@ -69,12 +70,16 @@ async def begin(call: CallbackQuery, state: FSMContext, user, raw_state: str | N
             """INSERT INTO exams.scores_history (user_id, exam_type, target_id, score, total_questions, counted, finished)
                VALUES (?, ?, ?, 0, ?, ?, 0)""", user["user_id"], quiz["name"], quiz["id"], len(ids), int(first))
     await paused.drop(user["user_id"])
+    await launch(call, state, quiz["name"], ids, row=row.id, quiz=quiz["id"], first=first)
+
+
+async def launch(call: CallbackQuery, state: FSMContext, name: str, ids: list[int], **extra) -> None:
+    """يبدي امتحان: محفوظ بدرجته (row)، أو تدريب مجمّع من كم مكان (kind: quick أو mistakes، و again زر إعادته)."""
     await state.set_state(Exam.active)
     await state.set_data({
-        "sid": people.new_code(4), "row": row.id, "quiz": quiz["id"], "name": quiz["name"], "ids": ids, "n": 0,
-        "score": 0, "run": 0, "best_run": 0, "first": first, "began": clock.epoch(), "wrong": [], "open": False,
-        "marks": "",
-    })
+        "sid": people.new_code(4), "row": 0, "quiz": 0, "name": name, "ids": ids, "n": 0, "score": 0, "run": 0,
+        "best_run": 0, "first": False, "began": clock.epoch(), "wrong": [], "open": False, "marks": "", "earned": 0,
+        "fixed": 0, "kind": "", "again": "", **extra})
     await ask_question(call, state)
 
 
@@ -102,8 +107,7 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
         await state.set_data(data)
         await finish(call, state)
         return
-    options = [option for option in dict.fromkeys(
-        (question["correct_answer"], question["wrong1"], question["wrong2"], question["wrong3"])) if option]
+    options = library.options_of(question)
     random.shuffle(options)
     data.update(options=options, right=question["correct_answer"], text=question["question_text"], why=question["why"],
                 photo=question["photo"], open=True)
@@ -151,13 +155,21 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
         data["marks"] += "1" if good else "0"
     data["run"] = data["run"] + 1 if good else 0
     data["best_run"] = max(data["best_run"], data["run"])
+    question_id = data["ids"][data["n"]]
     if good:
         data["score"] += 1
-        await db.run("UPDATE exams.scores_history SET score = ? WHERE id = ?", data["score"], data["row"])
+        if data["row"]:
+            await db.run("UPDATE exams.scores_history SET score = ? WHERE id = ?", data["score"], data["row"])
         if data["first"]:
             await points.award(user["user_id"], points.EXAM_POINT, "exam")
+        elif data.get("kind") == "quick":
+            data["earned"] += await points.award_capped(user["user_id"], 1, "quick", QUICK_A_DAY)
         result = "✅ <b>صح!</b>" + (f"  🔥 {data['run']} ورا بعض" if data["run"] >= 3 else "")
+        if await mistakes.right(user["user_id"], question_id):
+            data["fixed"] = data.get("fixed", 0) + 1
+            result += "\n🧠 جاوبته صح 3 مرات، وانشال من أخطائك. ⭐ +1"
     else:
+        await mistakes.wrong(user["user_id"], question_id)
         data["wrong"].append([data["text"], chosen, right])
         result = f"❌ <b>مو هاي.</b> اخترت: {esc(chosen)}\n✅ الصح: <b>{esc(right)}</b>"
         if user["tough_mode"]:
@@ -187,7 +199,8 @@ async def following(call: CallbackQuery, state: FSMContext) -> None:
 async def leave_check(call: CallbackQuery, state: FSMContext) -> None:
     data = await current(call, state, call.data[3:])
     if data:
-        note = "درجتك تنحسب من اللي جاوبته لحد هسه، وما ترجع تكون «أول محاولة»." if data["first"] else ""
+        note = ("درجتك تنحسب من اللي جاوبته لحد هسه، وما ترجع تكون «أول محاولة»." if data["first"] else
+                "اللي غلطت بيه يبقى محفوظ بـ «أخطائي».")
         await show(call, f"✖️ <b>تنهي الامتحان؟</b>\n\n{note}",
                    kb([btn("⬅️ لا، أكمل", f"xc_{data['sid']}"), btn("إي، أنهي", f"xz_{data['sid']}", RED)]))
 
@@ -229,21 +242,24 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
     await state.clear()
     seconds, total, score = clock.epoch() - data["began"], len(data["ids"]), data["score"]
-    done = data["n"] >= total
-    await db.run("UPDATE exams.scores_history SET finished = ?, seconds = ?, total_questions = ? WHERE id = ?",
-                 int(done), seconds, max(total, 1), data["row"])
+    done, official = data["n"] >= total, bool(data["row"])
+    if official:
+        await db.run("UPDATE exams.scores_history SET finished = ?, seconds = ?, total_questions = ? WHERE id = ?",
+                     int(done), seconds, max(total, 1), data["row"])
     share = score / total if total else 0
     lines = [f"🏁 <b>{esc(data['name'])}</b>", "", f"{bar(score, total)}  <b>{score} من {total}</b> ({share:.0%})",
              f"⏱ {seconds // 60}:{seconds % 60:02d}"]
-    if data["first"] and score:
-        lines.append(f"⭐ +{count(score, 'point')}")
+    if gained := score if data["first"] else data.get("earned", 0):
+        lines.append(f"⭐ +{count(gained, 'point')}")
+    if data.get("fixed"):
+        lines.append(f"🧠 صححت {count(data['fixed'], 'mistake')} نهائياً")
     effect = None
     if done and total:
         effect = "party" if share == 1 else "fire" if share >= 0.8 else None
         if data["first"] and (beaten := await ahead_of(data["quiz"], call.from_user.id, share)):
             lines.append(f"📊 أحسن من {beaten}% من اللي حلّوه")
     dare = None
-    if done and total:
+    if done and total and official:
         user = await people.get(call.from_user.id)
         if line := await close_dare(bot, user, {"id": data["quiz"], "name": data["name"]}, score, total):
             lines.append(line)
@@ -251,7 +267,12 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
         dare = link("⚔️ تحدَّ صديقك بهالامتحان", invites.share(
             url, f"جبت {score} من {total} بـ«{data['name']}» ببيت السادس. تگدر تغلبني؟ 😏"))
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
-    markup = kb(dare, [btn("🔄 أعيده", f"st_start_{data['quiz']}"), btn("✍️ الامتحانات", "exams_menu")], HOME)
+    if data["wrong"] and data.get("kind") != "mistakes":
+        lines.append("<i>أخطائك انحفظت بـ 🧠 أخطائي، ونراجعها سوا لحد ما تحفظها.</i>")
+    due = await mistakes.due_count(call.from_user.id)
+    revise = btn(f"🧠 أخطائي ({due})" if due else "🧠 أخطائي", "mist_menu")
+    markup = kb(dare, [btn("🔄 أعيده", f"st_start_{data['quiz']}"), btn("✍️ الامتحانات", "exams_menu")],
+                [revise, HOME]) if official else kb(btn("🔄 كمّل بعد", data["again"]), [revise, HOME])
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
     body = "\n".join(lines)
     if review:
@@ -266,6 +287,6 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
     else:
         await show(call, body, markup, effect=effect)
     extra = ["a7"] if data["best_run"] >= 5 else []
-    if done and seconds < 60 and total >= 3 and share >= 0.5:
+    if done and official and seconds < 60 and total >= 3 and share >= 0.5:
         extra.append("a8")
     await points.celebrate(bot, call.from_user.id, *extra)

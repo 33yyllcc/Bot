@@ -4,7 +4,7 @@ from datetime import date
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot import clock, invites, membership, paused, people, points, rooms
+from bot import clock, decks, invites, membership, mistakes, paused, people, plans, points, rooms, study
 from bot.database import db
 from bot.room_board import name_of
 from bot.store import store
@@ -83,6 +83,9 @@ async def status_lines(user) -> str:
         name = "📖 تدرس هسه" if timer["phase"] == "study" else "☕ بالريست"
         total = timer["study_minutes"] if timer["phase"] == "study" else timer["rest_minutes"]
         lines.append(f"{name}: {bar(total - left, total)} باقي {count(left, 'minute')}")
+    if goal := await study.goal_line(user_id):
+        lines.append(goal)
+    lines += await plans.summary(user_id)
     tasks = await db.value("SELECT COUNT(*) FROM student_tasks WHERE user_id = ? AND is_completed = 0", user_id)
     if tasks:
         lines.append(f"📝 باقيلك {count(tasks, 'task')}")
@@ -121,6 +124,7 @@ async def unanswered_daily(user_id: int):
 async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     waiting = await unanswered_daily(user["user_id"])
     exam, room = await paused.waiting(user["user_id"]), await rooms.of_user(user["user_id"])
+    wrong, cards = await mistakes.due_count(user["user_id"]), await decks.due_total(user["user_id"])
     daily = btn("⭐ تحدي اليوم ينتظرك" if waiting else "⭐ تحدي اليوم", "daily_open")
     about = btn("ℹ️ عن البوت", "about_bot")
     return kb(
@@ -130,11 +134,14 @@ async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
         [btn("📚 المحاضرات", "lectures_menu"), btn("✍️ الامتحانات", "exams_menu")],
         daily,
         [btn("👥 سشن جماعي", "rooms_menu"), btn("⏱ سشن لوحدي", "timer_menu")],
+        btn("📅 جدولي", "plan_menu"),
+        [btn(f"🧠 أخطائي ({wrong})" if wrong else "🧠 أخطائي", "mist_menu"), btn("⚡ امتحان سريع", "quick_menu")],
         btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"),
-        [btn("🤝 ربعي", "partner_menu"), btn("✅ مهامي", "todo_menu")],
+        [btn(f"🃏 بطاقات الحفظ ({cards})" if cards else "🃏 بطاقات الحفظ", "cards_menu"), btn("✅ مهامي", "todo_menu")],
         btn("🏆 الأوائل", "leaderboard"),
-        [btn("👤 حسابي", "my_account"), btn("🎧 أجواء دراسية", "study_vibes")],
-        btn("✉️ كبسولة الزمن", "capsule_menu"),
+        [btn("🤝 ربعي", "partner_menu"), btn("👤 حسابي", "my_account")],
+        btn("🧮 حاسبة المعدل", "avg_menu"),
+        [btn("🎧 أجواء دراسية", "study_vibes"), btn("✉️ كبسولة الزمن", "capsule_menu")],
         [btn("⚙️ الإعدادات", "settings_menu"),
          fixed(about, colour) if (colour := store.get("about_color")) else about],
         [btn("🛠 لوحة الإدارة", "admin_panel") if role else None,

@@ -26,10 +26,11 @@ async def panel(call: CallbackQuery, role) -> None:
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
         btn("📊 الأرقام", "owner_stats"),
         [btn("📢 إذاعة", "broad_msg"), btn(f"💰 تمويل ({funded})" if funded else "💰 تمويل", "promo_menu")],
-        btn("📚 السشنات والكروبات", "rx_menu"),
-        [btn("👥 الكادر", "staff_menu"), btn("⚙️ الإعدادات", "settings_main")],
-        btn("🖥 السيرفر", "server_stats"),
+        btn("➕ إضافة محتوى", "admin_panel"),
+        [btn("📚 السشنات", "rx_menu"), btn("👥 الكادر", "staff_menu")],
+        btn("⚙️ الإعدادات", "settings_main"),
         [btn("💾 نسخة احتياطية", "owner_backup"), btn("📤 استرجاع", "owner_restore", RED)],
+        btn("🖥 السيرفر", "server_stats"),
         [btn("⬇️ تحديث البوت", "owner_update") if role == FOUNDER else None,
          btn("🔄 إعادة تشغيل", "owner_restart", RED)], HOME))
 

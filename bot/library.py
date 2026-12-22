@@ -131,6 +131,33 @@ async def quizzes(code: str) -> list:
             WHERE q.{LEVELS[code[0]][1]} = ? ORDER BY q.id""", int(code[1:]))
 
 
+# حدود تليگرام للاستطلاع (300 للسؤال ومنها رقمه، 100 للخيار، 200 للشرح)
+POLL_QUESTION, POLL_OPTION, POLL_WHY = 285, 100, 200
+
+
+async def questions(code: str = "", for_poll: bool = False) -> list[int]:
+    """أرقام أسئلة المكان وكل اللي جواه (code فارغ: كل المواد)، بدون تكرار نفس السؤال.
+
+    for_poll: بس اللي ينزل كاستطلاع بالكروب: بدون صورة، وكلامه وخياراته ضمن حدود تليگرام.
+    """
+    where = ["1"]
+    if code:
+        where.append(f"quiz_id IN ({','.join(map(str, await inside('quizzes', code))) or 0})")
+    if for_poll:
+        where.append(f"""photo IS NULL AND length(question_text) <= {POLL_QUESTION} AND COALESCE(wrong1, '') != ''
+                         AND length(correct_answer) <= {POLL_OPTION} AND length(wrong1) <= {POLL_OPTION}
+                         AND length(COALESCE(wrong2, '')) <= {POLL_OPTION}
+                         AND length(COALESCE(wrong3, '')) <= {POLL_OPTION}""")
+    rows = await db.all(f"SELECT MIN(id) AS id FROM questions WHERE {' AND '.join(where)} GROUP BY question_text")
+    return [row["id"] for row in rows]
+
+
+def options_of(question) -> list[str]:
+    """خيارات السؤال بدون الفارغ والمكرر، والصحيح أول واحد."""
+    return [option for option in dict.fromkeys(
+        (question["correct_answer"], question["wrong1"], question["wrong2"], question["wrong3"])) if option]
+
+
 async def new_quiz_name(code: str) -> str:
     """امتحان الفصل الأول، وإذا موجود: امتحان الفصل الأول 2."""
     spot, taken = await place(code), {row["name"] for row in await quizzes(code)}

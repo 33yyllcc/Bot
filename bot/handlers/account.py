@@ -7,12 +7,10 @@ from aiogram.types import CallbackQuery
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import HOME, age_on, back, bar, btn, count, duration, esc, kb, show
+from bot.ui import DAYS, HOME, age_on, back, bar, btn, clip, count, duration, esc, kb, show
 
 router = Router()
-
-DAYS = ("الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
-
+WEAK = 70  # أقل من هالنسبة: موضوع يحتاج مراجعة
 
 @router.callback_query(F.data == "my_account")
 async def profile(call: CallbackQuery, user) -> None:
@@ -33,8 +31,8 @@ async def profile(call: CallbackQuery, user) -> None:
     await show(call, "\n".join(lines), kb(
         btn("🎯 حدد كلية أحلامك", "set_edit_dream") if not user["dream_college"] else None,
         [btn("📈 أسبوعي", "view_weekly"), btn("🏅 أوسمتي", "view_achievements")],
-        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu"),
-        [btn("✉️ كبسولة الزمن", "capsule_menu"), btn("⚙️ الإعدادات", "settings_menu")], HOME))
+        btn("📊 مستواي بكل مادة", "view_level"),
+        [btn("🎁 ادعُ ربعك", "invite_menu"), btn("⚙️ الإعدادات", "settings_menu")], HOME))
 
 
 @router.callback_query(F.data == "view_weekly")
@@ -62,6 +60,42 @@ async def weekly(call: CallbackQuery, user) -> None:
         lines.append(f"📝 امتحانات: {exams['n']}، والصح {round(100 * exams['good'] / max(exams['total'], 1))}%")
     lines += [f"⭐ كسبت: {count(earned, 'point')}", "", "<i>كل دقيقة تقربك من حلمك.</i>"]
     await show(call, "\n".join(lines), kb(btn("⏱ سشن هسه", "timer_menu"), back("my_account")))
+
+
+@router.callback_query(F.data == "view_level")
+async def level(call: CallbackQuery, user) -> None:
+    """مستواه من آخر محاولة بكل امتحان: كل مادة بنسبتها، وأضعف المواضيع اللي يحتاج يرجعلها."""
+    rows = await db.all(
+        """SELECT z.id, z.name, s.name AS subject, h.score, h.total_questions AS total FROM scores_history h
+           JOIN quizzes z ON z.id = h.target_id LEFT JOIN topics t ON t.id = z.topic_id
+           LEFT JOIN chapters c ON c.id = COALESCE(z.chapter_id, t.chapter_id)
+           JOIN subjects s ON s.id = COALESCE(z.subject_id, c.subject_id)
+           WHERE h.id IN (SELECT MAX(id) FROM scores_history WHERE user_id = ? AND finished = 1 AND total_questions > 0
+                          GROUP BY target_id)""", user["user_id"])
+    if not rows:
+        await show(call, "📊 <b>مستواي بكل مادة</b>\n\nحل كم امتحان، ويطلعلك هنا مستواك بكل مادة وشنو تحتاج تراجع.",
+                   kb([btn("⚡ امتحان سريع", "quick_menu"), btn("✍️ الامتحانات", "exams_menu")], back("my_account")))
+        return
+    subjects: dict[str, list[int]] = {}
+    for row in rows:
+        have = subjects.setdefault(row["subject"], [0, 0, 0])
+        have[0], have[1], have[2] = have[0] + row["score"], have[1] + row["total"], have[2] + 1
+    lines = ["📊 <b>مستواي بكل مادة</b>", "<i>من آخر محاولة بكل امتحان</i>", ""]
+    for name, (good, total, exams) in sorted(subjects.items(), key=lambda item: -item[1][0] / item[1][1]):
+        lines += [f"📘 <b>{esc(name)}</b> · {round(100 * good / total)}%",
+                  f"<code>{bar(good, total)}</code> {count(exams, 'exam')}"]
+    weak = sorted((row for row in rows if row["score"] * 100 < row["total"] * WEAK),
+                  key=lambda row: row["score"] / row["total"])[:4]
+    if weak:
+        lines += ["", "📌 <b>ركّز على هذني:</b>"]
+        lines += [f"{n}. {esc(row['name'])} · {round(100 * row['score'] / row['total'])}%"
+                  for n, row in enumerate(weak, 1)]
+    else:
+        lines += ["", "💪 ماكو نقطة ضعف باللي حليته. كمّل باقي المواضيع."]
+    cells = [btn(f"{n}. {clip(row['name'], 20)}", f"st_start_{row['id']}") for n, row in enumerate(weak, 1)]
+    await show(call, "\n".join(lines), kb(
+        *[cells[i:i + 2] for i in range(0, len(cells), 2)], btn("🧠 أخطائي", "mist_menu"),
+        [btn("⚡ امتحان سريع", "quick_menu"), back("my_account")]))
 
 
 @router.callback_query(F.data.regexp(r"^view_achievements(_all)?$"))

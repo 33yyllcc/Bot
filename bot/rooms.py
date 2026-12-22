@@ -385,10 +385,7 @@ async def _close(room_id: int, how: str, now: int) -> None:
         prize = base + (tier.bonus if tier else 0)
         for row in rows:
             if row["state"] == "in" and row["now_s"] + LATE >= room["studied_s"] * BONUS_SHARE:
-                had = await db.value("SELECT SUM(amount) FROM points_log WHERE user_id = ? AND day = ? AND reason = 'room'",
-                                     row["user_id"], clock.day(), default=0)
-                amount = max(min(prize, BONUS_A_DAY - had), 0)
-                await points.award(row["user_id"], amount, "room")
+                amount = await points.award_capped(row["user_id"], prize, "room", BONUS_A_DAY)
                 await db.run("UPDATE room_people SET finished = 1, bonus = ? WHERE room_id = ? AND user_id = ?",
                              amount, room_id, row["user_id"])
     await db.run("UPDATE rooms SET phase = ?, ended_at = ?, minutes = ?, people = ?, ends_at = 0 WHERE id = ?",

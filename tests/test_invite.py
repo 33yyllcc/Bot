@@ -136,8 +136,9 @@ async def test_streak_reminder_and_weekly_champions(world, ali, at):
 async def test_home_menu_has_every_section_in_a_tidy_order(world, ali):
     await ali.say("/menu")
     rows = [[b.text for b in row] for row in ali.messages[-1].reply_markup.inline_keyboard]
-    assert rows == [["📚 المحاضرات", "✍️ الامتحانات"], ["⭐ تحدي اليوم"], ["👥 سشن جماعي", "⏱ سشن لوحدي"],
-                    ["🎁 ادعُ ربعك واكسب نقاط"], ["🤝 ربعي", "✅ مهامي"], ["🏆 الأوائل"], ["👤 حسابي", "🎧 أجواء دراسية"],
-                    ["✉️ كبسولة الزمن"], ["⚙️ الإعدادات", "ℹ️ عن البوت"]]
+    assert rows == [["📚 المحاضرات", "✍️ الامتحانات"], ["⭐ تحدي اليوم"], ["👥 سشن جماعي", "⏱ سشن لوحدي"], ["📅 جدولي"],
+                    ["🧠 أخطائي", "⚡ امتحان سريع"], ["🎁 ادعُ ربعك واكسب نقاط"], ["🃏 بطاقات الحفظ", "✅ مهامي"],
+                    ["🏆 الأوائل"], ["🤝 ربعي", "👤 حسابي"], ["🧮 حاسبة المعدل"], ["🎧 أجواء دراسية", "✉️ كبسولة الزمن"],
+                    ["⚙️ الإعدادات", "ℹ️ عن البوت"]]
     styles = [[b.style for b in row] for row in ali.messages[-1].reply_markup.inline_keyboard]
     assert styles == [["primary"] * 2 if len(row) == 2 else ["success"] for row in rows]

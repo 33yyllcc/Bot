@@ -134,14 +134,14 @@ async def group(call: CallbackQuery, bot: Bot) -> None:
 async def mute(call: CallbackQuery, bot: Bot) -> None:
     user_id = int(call.data.rsplit("_", 1)[1])
     await db.run("UPDATE users SET room_mute = 1 WHERE user_id = ?", user_id)
-    await show(call, "🔇 انمنع من رسايل السشنات. ترجعه من: 📚 السشنات والكروبات ← 🔇 الممنوعين",
-               kb(btn("📚 السشنات والكروبات", "rx_menu")))
+    await show(call, "🔇 انمنع من رسايل السشنات. ترجعه من: 👑 لوحة المالك ← 📚 السشنات ← 🔇 الممنوعين",
+               kb(btn("📚 السشنات", "rx_menu")))
     await notify(bot, user_id, "🔇 الإدارة طفت رسايلك للسشنات بسبب بلاغ. باقي البوت شغّال عندك مثل ما هو.")
 
 
 @router.callback_query(F.data == "rx_ok")
 async def fine(call: CallbackQuery) -> None:
-    await show(call, "👌 تمام، ما سوّينا شي.", kb(btn("📚 السشنات والكروبات", "rx_menu")))
+    await show(call, "👌 تمام، ما سوّينا شي.", kb(btn("📚 السشنات", "rx_menu")))
 
 
 @router.callback_query(F.data.regexp(r"^rx_(muted|free_\d+)$"))

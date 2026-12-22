@@ -11,11 +11,6 @@ async def student(world, user_id: int, first: str, name: str = "حسن كريم 
     return await world.phone(user_id, first).register(name)
 
 
-def found(phone, words: str) -> t.Message:
-    """آخر رسالة بيها هالكلام (ممكن وراها رسالة أوسمة)."""
-    return next(message for message in reversed(phone.messages) if words in (message.text or ""))
-
-
 async def code_of(kind: str = "bot") -> str:
     return await db.value("SELECT code FROM rooms WHERE kind = ? ORDER BY id DESC LIMIT 1", kind)
 
@@ -50,7 +45,7 @@ async def test_open_share_and_run_a_session(world, ali, hands):
         await ali.tap("شگد باقي")
         hands(25)
         await world.tick()
-    result = found(ali, "عاشت إيدك")
+    result = ali.found("عاشت إيدك")
     assert "درست <b>100 دقيقة</b>" in result.text and "جائزة الإكمال" in result.text
     assert "الأكثر تفاعل" in result.text and "تير C" in result.text
     assert world.tg.effects[result.message_id]  # قصاصات
@@ -372,7 +367,7 @@ async def test_removed_from_the_group(world, ali, hands):
     hands(30)
     await world.bot_status(group.chat, 10, now="left", was="member")
     await world.settle()
-    assert found(ali, "خلص سشن كروب السادس") and not (await db.one("SELECT * FROM chats"))["active"]
+    assert ali.found("خلص سشن كروب السادس") and not (await db.one("SELECT * FROM chats"))["active"]
 
 
 async def test_group_that_became_a_supergroup(world, ali):

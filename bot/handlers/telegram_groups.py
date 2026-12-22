@@ -26,9 +26,10 @@ from aiogram.types import (
     User,
 )
 
-from bot import chat_words, chats, clock, invites, membership, people, room_board, rooms
+from bot import chat_words, chats, clock, contests, invites, membership, people, room_board, rooms
 from bot.broadcaster import in_background, turn
 from bot.database import db
+from bot.handlers import contest
 from bot.handlers.rooms import act, arrived
 from bot.room_board import name_of, plan_text
 from bot.texts import BRAND
@@ -36,6 +37,7 @@ from bot.ui import btn, clip, count, esc, hour_text, kb, link, send_to, toast
 
 log = logging.getLogger(__name__)
 router = Router()  # رسايل الكروبات وأزرار البطاقات (app.py يوصلهن هنا)
+router.include_router(contest.router)
 inline = Router()
 
 DAILY_LATE = 30 * 60  # البوت چان طافي أو الموعد انحط بعد وقته: السشن اليومي يبدي من باچر
@@ -88,7 +90,7 @@ async def top_command(message: Message, bot: Bot) -> None:
     await show_top(bot, message.chat.id, thread_of(message))
 
 
-@router.message(F.text)
+@router.message(F.text, ~F.text.startswith("/"))
 async def heard(message: Message, bot: Bot) -> None:
     if message.forward_origin or message.via_bot or (message.from_user and message.from_user.is_bot
                                                      and not message.sender_chat):
@@ -99,6 +101,10 @@ async def heard(message: Message, bot: Bot) -> None:
     await chats.remember(message.chat)
     if order.what == "open":
         await asked_session(message, bot, order.plan, order.topic)
+    elif order.what == "quiz":
+        await contest.asked(message, bot, order.topic)
+    elif order.what == "quiz_end":
+        await contest.stop(message, bot)
     elif order.what == "top":
         await show_top(bot, message.chat.id, thread_of(message))
     elif room := await rooms.of_chat(message.chat.id):
@@ -149,8 +155,6 @@ async def obey(message: Message, bot: Bot, room, order: chat_words.Order) -> Non
     """أمر على السشن الشغّال بهالكروب."""
     if order.what == "show":
         await room_board.post(bot, room, message.chat.id, thread_of(message))
-        return
-    if order.what == "quiz":
         return
     if not await is_admin(message, message.chat.id):
         await message.reply("🔒 بس أدمنية الكروب يتحكمون بالسشن.")
@@ -296,23 +300,30 @@ async def top_text(chat_id: int) -> str:
     tier, coming = rooms.tier_of(minutes, rooms.CHAT_TIERS)
     stars = await rooms.chat_stars(chat_id)
     lines = [f"🏆 <b>توب {esc(chat['title'])}</b> · آخر 7 أيام", ""]
-    if not minutes:
-        return "\n".join([*lines, "بعد ما درستوا سوا هالأسبوع.", "اكتبوا «<b>سشن دراسي</b>» وابدوا أول سشن 👇"])
-    lines.append((f"{tier.icon} <b>تير {tier.letter}</b> · " if tier else "")
-                 + f"{minutes:,} دقيقة · مركزكم <b>{place}</b> بين الكروبات")
-    if coming:
-        lines.append(f"باقي {coming.need - minutes:,} دقيقة لتير {coming.letter} {coming.icon}")
+    if minutes:
+        lines.append((f"{tier.icon} <b>تير {tier.letter}</b> · " if tier else "")
+                     + f"{minutes:,} دقيقة · مركزكم <b>{place}</b> بين الكروبات")
+        if coming:
+            lines.append(f"باقي {coming.need - minutes:,} دقيقة لتير {coming.letter} {coming.icon}")
+    elif await rooms.of_chat(chat_id):
+        lines.append("💪 سشنكم شغّال هسه، وينحسب أول ما يخلص.")
+    else:
+        lines += ["بعد ما درستوا سوا هالأسبوع.", "اكتبوا «<b>سشن دراسي</b>» وابدوا أول سشن 👇"]
     if stars:
         lines += ["", "🏅 <b>أكثر ناس درسوا</b>"]
         lines += [f"{room_board.MEDALS[n] if n < 3 else f'{n + 1}.'} {esc(row['name'])} · {row['minutes']:,} د"
                   f" ({count(row['n'], 'session')})" for n, row in enumerate(stars)]
+    if clever := await contests.stars(chat_id):
+        lines += ["", "🧠 <b>أبطال المسابقات</b>"]
+        lines += [f"{room_board.MEDALS[n]} {esc(row['name'])} · {count(row['good'], 'answer')}"
+                  for n, row in enumerate(clever)]
     return "\n".join(lines)
 
 
 async def show_top(bot: Bot, chat_id: int, thread_id: int | None, head: str = "") -> None:
     try:
         await bot.send_message(chat_id, head + await top_text(chat_id), message_thread_id=thread_id,
-                               reply_markup=kb(btn("🚀 سشن دراسي", "rc_new")))
+                               reply_markup=kb([btn("🚀 سشن دراسي", "rc_new"), btn("🧠 مسابقة", "rq_new")]))
     except TelegramForbiddenError:
         await chats.gone(chat_id)
     except TelegramAPIError as error:
@@ -366,6 +377,7 @@ HELLO = (f"👋 <b>هلا بيكم! آني بوت {BRAND}.</b>\n\n"
          "📚 اكتبوا «<b>سشن دراسي</b>» بأي وقت، وأفتحلكم سشن تدرسون بيه سوا بمؤقت واحد.\n"
          "🙋 أي واحد يدخل بضغطة، والدقايق تنحسبله نقاط.\n"
          "👮 أدمنية الكروب يتحكمون: «وقف السشن»، «كمل السشن»، «زيد السشن 10»، «انهي السشن».\n"
+         "🧠 «<b>مسابقة كيمياء</b>»: أسئلة تنزل بالكروب، والأشطر يفوز.\n"
          "🏆 «توب السشنات»: ترتيب كروبكم وأكثر ناس درسوا.")
 
 
@@ -397,8 +409,8 @@ async def greet(bot: Bot, chat_id: int) -> None:
                 text += "\n\n<i>إذا كتبتوا وما جاوبت: سوّوني أدمن، أو اكتبوا /session.</i>"
     with contextlib.suppress(TelegramAPIError):
         await bot.send_message(chat_id, text, reply_markup=kb(
-            btn("🚀 افتحوا أول سشن", "rc_new"), [btn("🏆 توب الكروب", "rc_top"),
-                                                 link("⚙️ الإعدادات", private(me, f"k_{chat_id}"))]))
+            btn("🚀 افتحوا أول سشن", "rc_new"), [btn("🧠 مسابقة", "rq_new"), btn("🏆 توب الكروب", "rc_top")],
+            link("⚙️ الإعدادات", private(me, f"k_{chat_id}"))))
 
 
 # ---------------------------------------------------------------- المشاركة بأي كروب (inline)

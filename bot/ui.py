@@ -71,6 +71,9 @@ _FORMS = {
     "session": ("سشن واحد", "سشنين", "سشنات", "سشن"),
     "card": ("بطاقة وحدة", "بطاقتين", "بطاقات", "بطاقة"),
     "mistake": ("غلطة وحدة", "غلطتين", "غلطات", "غلطة"),
+    "lesson": ("درس واحد", "درسين", "دروس", "درس"),
+    "subject": ("مادة وحدة", "مادتين", "مواد", "مادة"),
+    "answer": ("جواب واحد", "جوابين", "أجوبة", "جواب"),
 }
 
 
@@ -97,6 +100,9 @@ def bar(part: float, whole: float, width: int = 10) -> str:
     share = 0 if whole <= 0 else max(0.0, min(1.0, part / whole))
     full = round(share * width)
     return "▰" * full + "▱" * (width - full)
+
+
+DAYS = ("الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")  # نفس ترتيب بايثون
 
 
 def hour_text(epoch: int) -> str:
@@ -148,12 +154,12 @@ def chunks(text: str, limit: int = 3900) -> list[str]:
     return parts or [""]
 
 
-_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
 def number_in(text: str, low: int, high: int) -> int | None:
     """رقم صحيح بين حدّين، أو None. يفهم الأرقام العربية."""
-    text = text.strip().translate(_ARABIC_DIGITS)
+    text = text.strip().translate(ARABIC_DIGITS)
     if not re.fullmatch(r"[0-9]{1,12}", text):
         return None
     value = int(text)
@@ -162,30 +168,51 @@ def number_in(text: str, low: int, high: int) -> int | None:
 
 _MORNING = ("ص", "الصبح", "الفجر", "الضحى", "am")
 _EVENING = ("م", "الظهر", "العصر", "المغرب", "العشا", "الليل", "بالليل", "pm")
+_HOUR = r"(?:الساعة |الساعه )?(\d{1,2})(?:\s*[:.]\s*(\d{2}))?"
 
 
-def time_in(text: str) -> int | None:
-    """وقت من كلام: 8 أو 8:30 أو 20:15 أو «8 م» أو «7:30 الصبح». يرجع أقرب مرة جاية (بدون ص/م: أقرب وحدة منهن)."""
-    match = re.fullmatch(r"(?:الساعة |الساعه )?(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(\S+)?",
-                         text.strip().translate(_ARABIC_DIGITS))
-    if not match:
-        return None
-    hour, minute, word = int(match[1]), int(match[2] or 0), (match[3] or "").lower()
+def _hours(hour: str, minute: str | None, word: str | None) -> tuple[list[int], int] | None:
+    """(الساعات الممكنة من 24، الدقايق). بدون ص/م: ثنينهن ممكنات، والصبح أول."""
+    hour, minute, word = int(hour), int(minute or 0), (word or "").lower()
     morning = word in _MORNING or word.startswith("صباح")
     evening = word in _EVENING or word.startswith("مساء")
     if hour > 23 or minute > 59 or (word and not morning and not evening):
         return None
+    if hour > 12 or hour == 0:
+        return [hour], minute
+    if word in ("الليل", "بالليل") and hour % 12 < 5:  # 1 بالليل: بعد نص الليل
+        return [hour % 12], minute
     if morning or evening:
-        hours = [hour % 12 + (12 if evening else 0)]
-    else:
-        hours = [hour] if hour > 12 or hour == 0 else [hour % 12, hour % 12 + 12]
+        return [hour % 12 + (12 if evening else 0)], minute
+    return [hour % 12, hour % 12 + 12], minute
+
+
+def time_in(text: str) -> int | None:
+    """وقت من كلام: 8 أو 8:30 أو 20:15 أو «8 م» أو «7:30 الصبح». يرجع أقرب مرة جاية (بدون ص/م: أقرب وحدة منهن)."""
+    match = re.fullmatch(_HOUR + r"\s*(\S+)?", text.strip().translate(ARABIC_DIGITS))
+    found = match and _hours(*match.groups())
+    if not found:
+        return None
+    hours, minute = found
     now = clock.now()
     moments = [now.replace(hour=one, minute=minute, second=0, microsecond=0) for one in hours]
     return int(min(one if one > now else one + timedelta(days=1) for one in moments).timestamp())
 
 
+def lesson_in(line: str) -> tuple[str, str] | None:
+    """«4 م كيمياء» أو «8:30 فيزياء» ← (16:00، كيمياء). بدون ص/م نحسبها بعد الظهر، لأن الدراسة بعد الدوام."""
+    match = re.fullmatch(_HOUR + r"\s*(\S+)?\s+(.+)", line.strip().translate(ARABIC_DIGITS))
+    if not match:
+        return None
+    hour, minute, word, title = match.groups()
+    found = _hours(hour, minute, word)
+    if not found:  # الكلمة بعد الوقت من اسم المادة، مو ص/م
+        found, title = _hours(hour, minute, None), f"{word} {title}"
+    return (f"{found[0][-1]:02d}:{found[1]:02d}", " ".join(title.split())) if found else None
+
+
 def date_in(text: str) -> date | None:
-    match = re.fullmatch(r"\s*(\d{1,2})\s*[/\-.\\]\s*(\d{1,2})\s*[/\-.\\]\s*(\d{4})\s*", text.translate(_ARABIC_DIGITS))
+    match = re.fullmatch(r"\s*(\d{1,2})\s*[/\-.\\]\s*(\d{1,2})\s*[/\-.\\]\s*(\d{4})\s*", text.translate(ARABIC_DIGITS))
     if not match:
         return None
     try:

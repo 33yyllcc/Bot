@@ -4,10 +4,13 @@ from aiogram import Router
 
 from bot.handlers import (
     account,
+    average,
     board,
     buddy,
     capsule,
+    cards,
     chat_panel,
+    contest,
     daily,
     doors,
     errors,
@@ -17,6 +20,7 @@ from bot.handlers import (
     groups,
     invite,
     menu,
+    practice,
     preferences,
     room_tops,
     rooms,
@@ -25,6 +29,7 @@ from bot.handlers import (
     tasks,
     telegram_groups,
     timer,
+    timetable,
 )
 from bot.handlers.admin import build_admin
 
@@ -32,8 +37,10 @@ from bot.handlers.admin import build_admin
 def build_router() -> Router:
     root = Router()
     root.include_routers(
-        errors.router, start.router, build_admin(), menu.router, subjects.router, exams.router, daily.router,
-        timer.router, rooms.router, room_tops.router, chat_panel.router, telegram_groups.inline, tasks.router,
+        errors.router, start.router, build_admin(), menu.router, subjects.router, exams.router, practice.router,
+        daily.router, timetable.router, cards.router, average.router,
+        timer.router, rooms.router, room_tops.router, chat_panel.router, telegram_groups.inline, contest.answers,
+        tasks.router,
         buddy.router, groups.router, invite.router, account.router, capsule.router, preferences.router, board.router,
         extras.router, doors.router, fallback.router,
     )

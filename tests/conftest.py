@@ -18,7 +18,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, chats, clock, kept, membership, room_board, ui
+from bot import alerts, app, broadcaster, chats, clock, contests, kept, membership, room_board, ui
 from bot.config import config
 from bot.database import db
 from bot.handlers import telegram_groups
@@ -85,6 +85,7 @@ class FakeTelegram(BaseSession):
         self.inline: dict[str, tuple] = {}  # البطاقات اللي انشاركت
         self.inline_answers: list = []
         self.info: dict = {}
+        self.hooks: dict = {}  # اسم الطلب ← دالة ترفضه (تليگرام رافض، أو النت مقطوع)
 
     async def close(self) -> None:
         pass
@@ -95,6 +96,8 @@ class FakeTelegram(BaseSession):
     async def make_request(self, bot, method, timeout=None):
         name = type(method).__name__
         self.calls.append(method)
+        if hook := self.hooks.get(name):
+            hook(method)
 
         def refuse(reason: str):
             raise TelegramBadRequest(method=method, message=f"Bad Request: {reason}")
@@ -279,6 +282,10 @@ class Phone:
     def everything(self) -> str:
         return "\n".join((m.text or m.caption or "") for m in self.messages)
 
+    def found(self, words: str) -> t.Message:
+        """آخر رسالة بيها هالكلام (ممكن وراها رسالة أوسمة)."""
+        return next(message for message in reversed(self.messages) if words in (message.text or message.caption or ""))
+
     def buttons(self, message=None) -> list[t.InlineKeyboardButton]:
         markup = (message or self.messages[-1]).reply_markup
         return list(itertools.chain(*(markup.inline_keyboard if markup else [])))
@@ -402,6 +409,13 @@ class World:
     async def tick(self) -> None:
         """دورة وحدة من المواعيد."""
         await room_board.tick(self.bot)
+        await contests.tick(self.bot)
+        await self.settle()
+
+    async def vote(self, phone: Phone, poll: t.Poll, choice: int) -> None:
+        """واحد جاوب استطلاع بالكروب."""
+        await self.feed(poll_answer=t.PollAnswer(poll_id=poll.id, option_ids=[choice], option_persistent_ids=[str(choice)],
+                                                 user=phone.user))
         await self.settle()
 
     async def moved(self, channel: str, user_id: int, joined: bool = True, chat_id: int = -100) -> None:
@@ -452,6 +466,7 @@ def data_dir(tmp_path):
     chats.forget()
     room_board.forget()
     kept.forget()
+    contests._busy.clear()
     alerts._last.clear()
     for name, ids in EFFECT_IDS.items():  # اختبار يرفض حركة ما يأثر على اللي بعده
         ui.EFFECTS[name][:] = ids
@@ -506,6 +521,7 @@ def hands(monkeypatch):
 
     moving = Hands()
     monkeypatch.setattr(clock, "epoch", lambda: moving.now)
+    monkeypatch.setattr(clock, "millis", lambda: moving.now * 1000)
     monkeypatch.setattr(clock, "now", lambda: datetime.fromtimestamp(moving.now, clock.BAGHDAD))
     return moving
 

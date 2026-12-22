@@ -4,11 +4,12 @@ from aiogram import Bot
 
 from bot import clock
 from bot.database import db
-from bot.ui import HOME, btn, kb, notify
+from bot.ui import HOME, btn, count, duration, kb, notify
 
 EXAM_POINT = 1  # لكل جواب صح بأول محاولة
 STUDY_MINUTES_PER_POINT = 15
 STUDY_POINTS_A_DAY = 16
+GOAL_POINTS = 5  # كمل هدف دراسة اليوم
 
 TITLES = [(0, "طالب سادس 🎒"), (100, "مشروع بطل 🦾"), (300, "قاهر الوزاري ⚔️"), (700, "أسطورة العراق 👑")]
 
@@ -62,6 +63,10 @@ BADGES = {
     "a52": ("🏁", "المكمّل", "بقيت بسشن جماعي للأخير"),
     "a53": ("🎤", "المضيف", "5 طلاب درسوا بسشن إنت فتحته"),
     "a54": ("🏰", "جيش الـ S", "كملت سشن وصل تير S"),
+    "a55": ("🧠", "المصحّح", "صححت 20 غلط من أخطائك"),
+    "a56": ("🎯", "صاحب الهدف", "كملت هدف اليوم 7 مرات"),
+    "a57": ("🃏", "الحافظ", "حفظت 50 بطاقة"),
+    "a58": ("🏆", "بطل المسابقة", "فزت بمسابقة كروب لعبوا بيها 3 أو أكثر"),
     "a44": ("💎", "الثمين", "10 أوسمة"),
     "a45": ("🏅", "المتوج", "20 وسام"),
     "a46": ("🌌", "العالمي", "30 وسام"),
@@ -77,7 +82,8 @@ SUBJECT_BADGES = {
 }
 
 # الأقسام اللي لازم تنفتح لوسام المكتشف
-SECTIONS = {"exams", "daily", "timer", "tasks", "partner", "vibes", "account", "board", "settings", "about"}
+SECTIONS = {"exams", "daily", "timer", "tasks", "partner", "vibes", "account", "board", "settings", "about",
+            "rooms", "plan", "mistakes", "cards", "average"}
 
 
 def title_of(points: int) -> tuple[str, int | None]:
@@ -103,20 +109,41 @@ async def award(user_id: int, amount: int, reason: str) -> None:
         )
 
 
+async def award_capped(user_id: int, amount: int, reason: str, a_day: int) -> int:
+    """نقاط إلها حد باليوم. يرجع اللي انحسب منها."""
+    async with db.tx():
+        had = await db.value("SELECT SUM(amount) FROM points_log WHERE user_id = ? AND day = ? AND reason = ?",
+                             user_id, clock.day(), reason, default=0)
+        amount = max(min(amount, a_day - had), 0)
+        await award(user_id, amount, reason)
+    return amount
+
+
 async def award_study(user_id: int, minutes: int, before: int = 0) -> int:
     """نقاط الدراسة بحد يومي، حتى المؤقت المتروك ما يصير طريق للغش.
 
     before: دقايق انحسبت قبل من نفس السشن، حتى الباقي من القسمة (10 دقايق من كل 25) ما يضيع بين الجولات.
     """
+    earned = (before + minutes) // STUDY_MINUTES_PER_POINT - before // STUDY_MINUTES_PER_POINT
+    return await award_capped(user_id, earned, "study", STUDY_POINTS_A_DAY)
+
+
+async def studied_today(user_id: int) -> int:
+    return await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = ? AND session_date = ?",
+                          user_id, clock.day(), default=0)
+
+
+async def goal_reached(user_id: int) -> int | None:
+    """كمل هدف دراسته هاليوم توه؟ يرجع الهدف بالدقايق، مرة وحدة باليوم، ونقاطه تنزل."""
+    goal = await db.value("SELECT day_goal FROM users WHERE user_id = ? AND is_registered = 1", user_id, default=0)
+    if not goal or await studied_today(user_id) < goal:
+        return None
     async with db.tx():
-        had = await db.value(
-            "SELECT SUM(amount) FROM points_log WHERE user_id = ? AND day = ? AND reason = 'study'",
-            user_id, clock.day(), default=0,
-        )
-        earned = (before + minutes) // STUDY_MINUTES_PER_POINT - before // STUDY_MINUTES_PER_POINT
-        amount = min(earned, STUDY_POINTS_A_DAY - had)
-        await award(user_id, amount, "study")
-    return max(amount, 0)
+        if await bump(user_id, "goal") > 1:
+            return None
+        await bump(user_id, "goals", "")
+        await award(user_id, GOAL_POINTS, "goal")
+    return goal
 
 
 async def bump(user_id: int, key: str, day: str | None = None) -> int:
@@ -189,6 +216,8 @@ async def _earned(user_id: int) -> set[str] | None:
     invited = await db.value("SELECT COUNT(*) FROM users WHERE invited_by = ? AND invite_paid = 1", user_id)
     for badge, need in (("a49", 1), ("a50", 5), ("a51", 20)):
         give(badge, invited >= need)
+    for badge, key, need in (("a55", "fixed", 20), ("a56", "goals", 7), ("a57", "cards", 50), ("a58", "contests_won", 1)):
+        give(badge, await counted(user_id, key, "") >= need)
     give("a52", await db.value("SELECT 1 FROM room_people WHERE user_id = ? AND finished = 1 LIMIT 1", user_id))
     give("a53", await db.value(
         """SELECT 1 FROM rooms WHERE host_id = ? AND kind IN ('bot', 'team') AND phase = 'done' AND people >= 5
@@ -263,11 +292,14 @@ async def promoted(user_id: int) -> str | None:
 
 
 async def celebrate(bot: Bot, user_id: int, *extra: str) -> None:
-    """يراجع الأوسمة واللقب ويبشّر الطالب بالجديد، برسالة وحدة وياها قصاصات."""
+    """يراجع هدف اليوم والأوسمة واللقب، ويبشّر الطالب بالجديد برسالة وحدة وياها قصاصات."""
+    goal = await goal_reached(user_id)
     fresh, title = await review(user_id, *extra), await promoted(user_id)
-    if not fresh and not title:
+    if not goal and not fresh and not title:
         return
-    parts = [f"🎖 <b>لقب جديد: {title}</b>\nنقاطك رفعتك مرتبة. كمّل!"] if title else []
+    parts = [f"🎯 <b>كملت هدف اليوم: {duration(goal)} دراسة!</b>\n⭐ +{count(GOAL_POINTS, 'point')}"] if goal else []
+    if title:
+        parts.append(f"🎖 <b>لقب جديد: {title}</b>\nنقاطك رفعتك مرتبة. كمّل!")
     if fresh:
         lines = [f"{BADGES[b][0]} <b>{BADGES[b][1]}</b>: {BADGES[b][2]}" for b in fresh[:10]]
         parts.append(("🏅 <b>وسام جديد!</b>" if len(fresh) == 1 else "🏅 <b>أوسمة جديدة!</b>") + "\n\n" + "\n".join(lines))

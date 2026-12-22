@@ -12,7 +12,7 @@ from bot.ui import SHAKE, age_on, btn, date_in, esc, kb, person_name, react, sho
 
 router = Router()
 
-DIRECT = ("s_", "c_", "k_", "m_")  # سشن، تحكمه، إعدادات كروب، قسم: تنفتح شاشتها مباشرة بدل القائمة
+DIRECT = ("s_", "c_", "k_", "m_", "f_")  # سشن، تحكمه، إعدادات كروب، قسم، بطاقات: تنفتح شاشتها بدل القائمة
 LINKS = ("b_", "g_", "q_", "d_", *DIRECT)
 AGES = (10, 70)
 BAD_NAME = "⚠️ اكتب اسمك من كلمتين إلى خمس، حروف بس.\nمثال: <i>علي حسين كريم</i>"
@@ -59,7 +59,7 @@ async def after_entry(event, bot: Bot, user) -> None:
 
 
 async def open_link(event, bot: Bot, user, payload: str) -> None:
-    from bot.handlers import buddy, chat_panel, groups, invite, rooms  # هنا حتى ما يصير استيراد دائري
+    from bot.handlers import buddy, cards, chat_panel, groups, invite, practice, rooms  # هنا: بدون استيراد دائري
 
     kind, _, code = payload.partition("_")
     user_id = user["user_id"]
@@ -69,8 +69,12 @@ async def open_link(event, bot: Bot, user, payload: str) -> None:
         await rooms.open_control(bot, user_id, code, event)
     elif kind == "k":
         await chat_panel.open_panel(bot, user_id, code, event)
+    elif payload == "m_quick":
+        await practice.quick_screen(event)
     elif kind == "m":
         await rooms.menu_screen(event, bot, user_id)
+    elif kind == "f":
+        await cards.open_link(event, user_id, code)
     elif kind == "b":
         await buddy.open_invite(bot, user_id, code)
     elif kind == "g":

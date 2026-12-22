@@ -6,7 +6,7 @@ from aiogram import Bot
 
 from bot import clock, points
 from bot.database import db
-from bot.ui import HOME, btn, count, kb, notify
+from bot.ui import HOME, bar, btn, count, duration, kb, notify
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,17 @@ async def credit(user_id: int, minutes: int, before: int = 0) -> int:
     await db.run("INSERT INTO study_history (user_id, minutes_studied, session_date) VALUES (?, ?, ?)",
                  user_id, minutes, clock.day())
     return await points.award_study(user_id, minutes, before)
+
+
+async def goal_line(user_id: int) -> str | None:
+    """تقدم هدف اليوم، إذا محدد هدف."""
+    goal = await db.value("SELECT day_goal FROM users WHERE user_id = ?", user_id, default=0)
+    if not goal:
+        return None
+    today = await points.studied_today(user_id)
+    if today >= goal:
+        return f"🎯 هدف اليوم: ✅ كملته ({duration(today)})"
+    return f"🎯 هدف اليوم: {bar(today, goal)} {today} من {goal} دقيقة"
 
 
 def _moment_badges(started_at: int, user) -> list[str]:

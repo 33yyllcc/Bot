@@ -21,3 +21,7 @@ def day(offset: int = 0) -> str:
 
 def epoch() -> int:
     return int(time.time())
+
+
+def millis() -> int:
+    return int(time.time() * 1000)

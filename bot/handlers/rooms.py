@@ -89,6 +89,7 @@ async def library_size() -> int:
 
 
 async def menu_screen(event, bot: Bot, user_id: int) -> None:
+    await points.visit(user_id, "rooms")
     mine = await rooms.of_user(user_id)
     hosted = [room for room in await rooms.hosted(user_id) if not mine or room["id"] != mine["id"]]
     studying = await library_size()
@@ -96,7 +97,7 @@ async def menu_screen(event, bot: Bot, user_id: int) -> None:
     lines = ["👥 <b>السشن الجماعي</b>", "",
              "تدرسون سوا بمؤقت واحد: افتح سشن، شاركه بكروبكم، واللي يضغط «أدخل السشن» يصير وياكم مباشرة.", "",
              room_board.bonus_text(),
-             "💬 ضيف البوت لكروبكم، وأي واحد يكتب «<b>سشن دراسي</b>» ينفتح سشن للكروب."]
+             "💬 ضيف البوت لكروبكم: «<b>سشن دراسي</b>» تفتح سشن للكروب، و«<b>مسابقة كيمياء</b>» تنزل أسئلة تتنافسون بيها."]
     await show(event, "\n".join(line for line in lines if line is not None), kb(
         btn(f"▶️ ارجع: {name_of(mine)}", f"rp_see_{mine['code']}") if mine else None,
         *[btn(f"🎛 {name_of(room)}", f"rm_ctl_{room['code']}") for room in hosted],

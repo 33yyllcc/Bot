@@ -90,6 +90,7 @@ async def moved(old_id: int, new_id: int) -> None:
             await db.run("UPDATE chats SET chat_id = ? WHERE chat_id = ?", new_id, old_id)
         await db.run("UPDATE rooms SET chat_id = ? WHERE chat_id = ?", new_id, old_id)
         await db.run("DELETE FROM room_cards WHERE chat_id = ?", old_id)
+        await db.run("UPDATE contests SET chat_id = ? WHERE chat_id = ?", new_id, old_id)
 
 
 async def _ask(bot: Bot, chat_id: int) -> frozenset[int]:

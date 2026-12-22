@@ -5,7 +5,7 @@ import logging
 
 from aiogram import Bot
 
-from bot import backup, broadcaster, clock, people, room_board, rooms, study
+from bot import backup, broadcaster, clock, contests, people, plans, room_board, rooms, study
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
 from bot.handlers import telegram_groups
@@ -65,8 +65,11 @@ async def tidy(_: Bot) -> None:
     """نسخة الليل، وتنظيف العدادات القديمة."""
     await backup.make_daily()
     await broadcaster.tidy()
+    await contests.tidy()
     await db.run("DELETE FROM counters WHERE day != '' AND day < ?", clock.day(-7))
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
+    await db.run("DELETE FROM lessons WHERE date < ?", clock.day(-1))
+    await db.run("DELETE FROM mistakes WHERE question_id NOT IN (SELECT id FROM questions)")
 
 
 async def birthdays(bot: Bot) -> None:
@@ -128,7 +131,8 @@ async def champions(bot: Bot) -> None:
             [btn("🏆 شوف مركزك", "leaderboard_week"), btn("🎁 ادعُ ربعك", "invite_menu")])))
 
 
-JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays), (18, "capsules", capsules),
+JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays),
+        (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules),
         (19, "champions", champions), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
         (21, "streaks", streaks)]
 
@@ -150,6 +154,8 @@ async def run(bot: Bot) -> None:
             await study.tick(bot)
             await room_board.tick(bot)
             await telegram_groups.daily(bot)
+            await contests.tick(bot)
+            await plans.tick(bot)
             for job in await due_jobs():
                 in_background(job(bot))
         except Exception:

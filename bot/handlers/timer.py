@@ -9,9 +9,12 @@ from aiogram.types import CallbackQuery, Message
 from bot import clock, points, rooms, study
 from bot.database import db
 from bot.room_board import name_of
-from bot.ui import HOME, RED, ask, bar, btn, count, duration, esc, kb, number_in, show, toast
+from bot.ui import HOME, RED, ask, back, bar, btn, count, duration, esc, kb, number_in, show, toast
 
 router = Router()
+
+
+GOALS = (30, 60, 90, 120, 180, 240)
 
 
 class Custom(StatesGroup):
@@ -28,22 +31,40 @@ async def screen(event, user_id: int) -> None:
         return
     timer = await study.timer_of(user_id)
     if not timer:
-        today = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = ? AND session_date = ?",
-                               user_id, clock.day(), default=0)
+        today = await points.studied_today(user_id)
         text = "⏱ <b>سشن دراسي</b>\n\nاختار وقتك (دراسة + ريست)، وأنبهك أول ما يخلص."
-        if today:
+        if goal := await study.goal_line(user_id):
+            text += f"\n\n{goal}"
+        elif today:
             text += f"\n\n📚 درست اليوم: <b>{duration(today)}</b>"
         await show(event, text, kb(
             [btn(f"{icon} {work}+{rest}", f"timer_go_{work}_{rest}")
              for icon, (work, rest) in zip("🍅📚🧘", study.PRESETS, strict=True)],
             btn("✏️ وقت على كيفي", "timer_start_custom"),
-            [btn("👥 سشن جماعي", "rooms_menu"), HOME]))
+            [btn("🎯 هدف اليوم", "goal_menu"), btn("👥 سشن جماعي", "rooms_menu")], HOME))
         return
     left = max(timer["ends_at"] - clock.epoch(), 0)
     total = timer["ends_at"] - timer["started_at"] if timer["phase"] == "study" else timer["rest_minutes"] * 60
     name = "📖 <b>وقت الدراسة</b>" if timer["phase"] == "study" else "☕ <b>وقت الريست</b>"
     await show(event, f"{name}\n\n{bar(total - left, total, 14)}\n⏳ باقي {count(left // 60 + 1, 'minute')}", kb(
         btn("🔄 حدّث", "timer_menu"), btn("⏹ أوگف السشن", "timer_cancel", RED), HOME))
+
+
+@router.callback_query(F.data.regexp(r"^goal_(menu|set_\d+)$"))
+async def goal(call: CallbackQuery, user) -> None:
+    chosen = call.data.removeprefix("goal_set_")
+    if chosen.isdigit() and int(chosen) in (0, *GOALS):
+        await db.run("UPDATE users SET day_goal = ? WHERE user_id = ?", int(chosen), user["user_id"])
+        await toast(call, "🎯 انحفظ هدفك" if int(chosen) else "انشال الهدف")
+        await screen(call, user["user_id"])
+        await points.celebrate(call.bot, user["user_id"])  # يمكن درس هالقد أصلاً اليوم
+        return
+    cells = [btn(("• " if minutes == user["day_goal"] else "") + duration(minutes), f"goal_set_{minutes}")
+             for minutes in GOALS]
+    await show(call, "🎯 <b>كم تريد تدرس باليوم؟</b>\n\nكل السشنات تنحسب، لوحدك أو ويه ربعك. تقدمك يبين بالقائمة، "
+                     f"وأول ما تكمله تاخذ {count(points.GOAL_POINTS, 'point')} باليوم.",
+               kb(cells[:3], cells[3:], btn("بدون هدف", "goal_set_0") if user["day_goal"] else None,
+                  back("timer_menu")))
 
 
 @router.callback_query(F.data == "timer_menu")
