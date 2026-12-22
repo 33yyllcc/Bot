@@ -35,7 +35,7 @@ async def book(world, ali, hands):
     hands.at("2026-12-22 15:00")
     await add_quiz(3)
     await db.run("UPDATE exams.subjects SET name = 'الكيمياء'")
-    await db.run("UPDATE exams.chapters SET name = 'الفصل الأول'")
+    await db.run("UPDATE exams.chapters SET name = 'الفصل الأول: الثرموداينمك'")
     await db.run("UPDATE exams.topics SET name = 'الإنثالبي <1>'")
     await db.run("INSERT INTO exams.topics (chapter_id, name) VALUES (1, 'قانون هس')")
     for number, topics in ((2, 0), (3, 3)):

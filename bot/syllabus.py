@@ -18,8 +18,8 @@ async def units_of(code: str) -> list[tuple[str, str]]:
     units = []
     for chapter in await library.children(code):
         topics = await library.children(chapter["code"])
-        units += [(f"{chapter['name']}: {topic['name']}", topic["code"]) for topic in topics] or [
-            (chapter["name"], chapter["code"])]
+        head = chapter["name"].split(":")[0].strip()  # «الفصل الأول: الثرموداينمك» ← «الفصل الأول»
+        units += [(f"{head}: {topic['name']}", topic["code"]) for topic in topics] or [(chapter["name"], chapter["code"])]
     return units[:MAX_UNITS]
 
 
