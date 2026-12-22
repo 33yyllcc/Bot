@@ -59,7 +59,7 @@ class Setup(StatesGroup):
 
 @router.callback_query(F.data == "settings_main")
 async def menu(call: CallbackQuery) -> None:
-    channels = await db.value("SELECT COUNT(*) FROM channels")
+    channels = await db.value("SELECT COUNT(*) FROM channels WHERE COALESCE(goal, 0) = 0")
     await show(call, "⚙️ <b>إعدادات البوت</b>", kb(
         [btn("👋 الترحيب", "text_welcome", BLUE), btn("🏠 القائمة", "text_main", BLUE)],
         [btn(f"📢 القنوات ({channels})", "set_channels", BLUE), btn("🔒 كليشة الاشتراك", "text_sub", BLUE)],
@@ -171,7 +171,7 @@ async def clear_date(call: CallbackQuery) -> None:
 @router.callback_query(F.data == "set_channels")
 async def channels(call: CallbackQuery, bot: Bot) -> None:
     """القنوات ويه حالتها هسه: البوت أدمن بيها؟ كم مشترك؟ وكم واحد اشترك عن طريق البوت."""
-    states = await membership.health(bot)
+    states = await membership.health(bot, await membership.permanent())
     lines = ["📢 <b>قنوات الاشتراك الإجباري</b>", ""]
     for state in states:
         row = state["row"]
@@ -184,6 +184,8 @@ async def channels(call: CallbackQuery, bot: Bot) -> None:
             lines.append("     <i>البوت مو أدمن بيها، فالطلاب يدخلون بدونها. رجّعه أدمن.</i>")
     if not states:
         lines.append("ماكو قنوات. الطلاب يدخلون مباشرة.")
+    if funded := len(await membership.promos()):
+        lines += ["", f"💰 وياها {funded} قناة ممولة (من 👑 لوحة المالك ← 💰 تمويل)."]
     lines += ["", "<i>أسهل طريقة تضيف قناة: خلي البوت أدمن بيها، ويوصلك زر الإضافة هنا.</i>"]
     await show(call, "\n".join(lines), kb(
         *[btn(f"{'📢' if state['ok'] else '⚠️'} {state['row']['title'] or state['row']['channel_id']}", f"ch_open_{index}")
@@ -193,7 +195,7 @@ async def channels(call: CallbackQuery, bot: Bot) -> None:
 
 
 async def _channel(call: CallbackQuery):
-    rows, index = await membership.channels(), int(call.data.rsplit("_", 1)[1])
+    rows, index = await membership.permanent(), int(call.data.rsplit("_", 1)[1])
     return rows[index] if index < len(rows) else None
 
 
@@ -258,14 +260,20 @@ async def reach(bot: Bot, target) -> tuple[object, str | None] | str:
     return chat, link
 
 
-@router.message(Setup.channel)
-async def got_channel(message: Message, state: FSMContext, bot: Bot) -> None:
+def target_of(message: Message):
+    """القناة اللي يقصدها: من منشور موجّه منها، أو رقمها، أو معرفها، أو رابطها العام."""
     origin = getattr(message.forward_origin, "chat", None)
     raw = (message.text or "").strip()
     url = web_link(raw) if raw and not raw.lstrip("-").isdigit() else None
     target = origin.id if origin else raw if raw.lstrip("-").isdigit() else None
     if target is None and url and "t.me/" in url and "+" not in url:
         target = "@" + url.split("t.me/", 1)[1].split("/")[0].split("?")[0]
+    return target
+
+
+@router.message(Setup.channel)
+async def got_channel(message: Message, state: FSMContext, bot: Bot) -> None:
+    target = target_of(message)
     if target is None:
         await message.answer("⚠️ دز معرف القناة مثل <code>@mychannel</code>، أو وجّه منشور منها.")
         return
@@ -298,7 +306,7 @@ async def add_offered(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
         await ask(call, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
         return
     await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
-                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title""",
+                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title, goal = 0""",
                  str(chat.id), link, clip(chat.title or "القناة", 50))
     membership.reset()
     await show(call, f"✅ انضافت <b>{esc(chat.title or 'القناة')}</b>. من هسه لازم الطلاب يشتركون بيها.",
@@ -316,7 +324,7 @@ async def got_channel_url(message: Message, state: FSMContext) -> None:
 
 async def _save_channel(message: Message, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
     await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
-                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title""",
+                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title, goal = 0""",
                  channel_id, url, clip(title or "القناة", 50))
     membership.reset()
     await state.clear()

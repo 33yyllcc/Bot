@@ -31,9 +31,10 @@ async def profile(call: CallbackQuery, user) -> None:
         lines.append(f"🎂 {age_on(date.fromisoformat(user['dob']), clock.today())} سنة")
     lines.append(f"🎯 الحلم: {esc(user['dream_college'] or 'بعدك ما حددته')}")
     await show(call, "\n".join(lines), kb(
+        btn("🎯 حدد كلية أحلامك", "set_edit_dream", GREEN) if not user["dream_college"] else None,
         [btn("📈 أسبوعي", "view_weekly", BLUE), btn("🏅 أوسمتي", "view_achievements", BLUE)],
-        btn("✉️ كبسولة الزمن", "capsule_menu"),
-        btn("🎯 حدد كلية أحلامك", "set_edit_dream", GREEN) if not user["dream_college"] else None, HOME))
+        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN),
+        [btn("✉️ كبسولة الزمن", "capsule_menu"), btn("⚙️ الإعدادات", "settings_menu")], HOME))
 
 
 @router.callback_query(F.data == "view_weekly")

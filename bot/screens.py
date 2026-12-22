@@ -4,7 +4,7 @@ from datetime import date
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot import clock, membership, paused, people, points
+from bot import clock, invites, membership, paused, people, points
 from bot.database import db
 from bot.store import store
 from bot.texts import HOME as HOME_TEXT
@@ -50,6 +50,7 @@ async def join(event, missing: list) -> None:
     shown = await show(event, store.get("sub_text", JOIN), join_keyboard(missing), photo=store.get("sub_photo"),
                        stay=True)
     membership.shown(event.from_user.id, shown)
+    await membership.asked(event.from_user.id, missing)
 
 
 def countdown() -> str | None:
@@ -114,16 +115,18 @@ async def unanswered_daily(user_id: int):
 async def home_keyboard(user, role: str | None) -> InlineKeyboardMarkup:
     waiting = await unanswered_daily(user["user_id"])
     exam = await paused.waiting(user["user_id"])
+    daily = (btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else btn("⭐ تحدي اليوم", "daily_open", BLUE))
     return kb(
         btn(f"▶️ كمّل: {exam['name']}", "exam_resume", GREEN) if exam else None,
         *await dynamic_rows(0),
         [btn("📚 المحاضرات", "lectures_menu", BLUE), btn("✍️ الامتحانات", "exams_menu", BLUE)],
-        [btn("⭐ تحدي اليوم ينتظرك", "daily_open", GREEN) if waiting else btn("⭐ تحدي اليوم", "daily_open", BLUE),
-         btn("⏱ سشن دراسي", "timer_menu", BLUE)],
-        [btn("✅ مهامي", "todo_menu", BLUE), btn("🤝 ربعي", "partner_menu", BLUE)],
-        [btn("🏆 الأوائل", "leaderboard", BLUE), btn("👤 حسابي", "my_account", BLUE)],
-        [btn("🎧 أجواء دراسية", "study_vibes"), btn("✉️ كبسولة الزمن", "capsule_menu")],
-        [btn("⚙️ الإعدادات", "settings_menu"), btn("ℹ️ عن البوت", "about_bot", store.get("about_color"))],
+        daily,
+        [btn("⏱ سشن دراسي", "timer_menu", BLUE), btn("✅ مهامي", "todo_menu", BLUE)],
+        [btn("🤝 ربعي", "partner_menu", BLUE), btn("🏆 الأوائل", "leaderboard", BLUE)],
+        btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN),
+        [btn("👤 حسابي", "my_account"), btn("✉️ كبسولة الزمن", "capsule_menu")],
+        [btn("🎧 أجواء دراسية", "study_vibes"), btn("⚙️ الإعدادات", "settings_menu")],
+        btn("ℹ️ عن البوت", "about_bot", store.get("about_color")),
         [btn("🛠 لوحة الإدارة", "admin_panel", GREEN) if role else None,
          btn("👑 لوحة المالك", "owner_panel", RED) if role in (people.FOUNDER, people.OWNER) else None],
     )
@@ -139,5 +142,6 @@ async def home_parts(user, role: str | None) -> tuple[str, InlineKeyboardMarkup]
 async def home(event, user, role: str | None, effect: str | None = None) -> None:
     text, markup = await home_parts(user, role)
     await show(event, text, markup, effect=effect)
+    await invites.settle(event.bot, user)  # مدعو دخل القائمة لأول مرة: تنحسب دعوته
     if user["is_registered"] and await points.bump(user["user_id"], "home") == 5:
         await points.celebrate(event.bot, user["user_id"], "a40")

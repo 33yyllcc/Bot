@@ -366,8 +366,8 @@ async def test_board_shows_only_who_agreed(world, ali):
 
 async def test_every_badge_has_a_rule(world, ali):
     await points.review(10)
-    assert len(points.BADGES) == 48
-    assert "من 48" in await ali.press("view_achievements_all")
+    assert len(points.BADGES) == 51
+    assert "من 51" in await ali.press("view_achievements_all")
     assert "حصادك" in await ali.press("view_weekly")
 
 

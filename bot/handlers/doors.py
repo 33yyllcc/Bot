@@ -14,7 +14,7 @@ from bot import membership, people, screens
 from bot.config import config
 from bot.database import db
 from bot.handlers.start import after_entry
-from bot.ui import GREEN, btn, esc, kb, notify
+from bot.ui import BLUE, GREEN, btn, esc, kb, notify
 
 router = Router()
 
@@ -30,10 +30,12 @@ async def member_moved(update: ChatMemberUpdated, bot: Bot) -> None:
     if not membership.inside(update.new_chat_member):
         membership.left_channel(user_id)
         return
+    if membership.inside(update.old_chat_member):
+        return  # تغيرت صلاحيته بس
     screen = membership.screen_of(user_id)
-    if not screen or membership.inside(update.old_chat_member):
-        return  # ما چان واگف على شاشة الاشتراك، أو تغيرت صلاحيته بس
-    await membership.count_join(channel)
+    await membership.joined(bot, channel, user_id)
+    if not screen:
+        return  # ما چان واگف على شاشة الاشتراك
     left = await membership.missing(bot, user_id, fresh=True)
     if left:  # باقي قنوات: تنشال اللي اشترك بيها من الأزرار
         membership.shown(user_id, screen)
@@ -70,5 +72,7 @@ async def bot_moved(update: ChatMemberUpdated, bot: Bot) -> None:
                      "رجّعه أدمن حتى يرجع الفحص.")
     elif admin and update.from_user and await people.role_of(update.from_user.id) in (people.FOUNDER, people.OWNER):
         await notify(bot, update.from_user.id,
-                     f"📢 صرت أدمن بـ <b>{title}</b>.\n\nتريدها اشتراك إجباري؟ الطلاب ما يدخلون البوت إلا يشتركون بيها.",
-                     kb([btn("➕ إي، ضيفها", f"ch_add_{update.chat.id}", GREEN), btn("لا", "ch_add_no")]))
+                     f"📢 صرت أدمن بـ <b>{title}</b>.\n\nتريدها اشتراك إجباري؟ الطلاب ما يدخلون البوت إلا يشتركون بيها.\n"
+                     "<i>التمويل: تحدد عدد، ولما يشتركون بيها هالعدد من البوت تنشال وحدها.</i>",
+                     kb(btn("➕ إي، ضيفها اشتراك دائم", f"ch_add_{update.chat.id}", GREEN),
+                        btn("💰 موّلها بعدد محدد", f"promo_pick_{update.chat.id}", BLUE), btn("لا", "ch_add_no")))

@@ -41,7 +41,7 @@ async def screen(event, bot: Bot, user_id: int) -> None:
     group = await groups.group_of(user_id)
     if not group:
         await show(event, "👥 <b>المجموعة الدراسية</b>\n\nسوّي مجموعة لربعك، تبدون سشن سوا وتتنافسون بالنقاط.",
-                   kb(btn("➕ مجموعة جديدة", "group_create", GREEN), btn("🔑 عندي كود", "group_join", BLUE),
+                   kb([btn("➕ مجموعة جديدة", "group_create", GREEN), btn("🔑 عندي كود", "group_join", BLUE)],
                       back("partner_menu")))
         return
     members = await db.all(

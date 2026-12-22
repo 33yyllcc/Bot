@@ -7,9 +7,10 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery
 
-from bot import clock, library, paused, people, points
+from bot import clock, invites, library, paused, people, points
 from bot.database import db
-from bot.ui import BLUE, GREEN, HOME, LINE, RED, back, bar, btn, chunks, count, esc, kb, show, toast
+from bot.handlers.invite import close_dare
+from bot.ui import BLUE, GREEN, HOME, LINE, RED, back, bar, btn, chunks, count, esc, kb, link, show, toast
 
 router = Router()
 
@@ -241,8 +242,16 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
         effect = "party" if share == 1 else "fire" if share >= 0.8 else None
         if data["first"] and (beaten := await ahead_of(data["quiz"], call.from_user.id, share)):
             lines.append(f"📊 أحسن من {beaten}% من اللي حلّوه")
+    dare = None
+    if done and total:
+        user = await people.get(call.from_user.id)
+        if line := await close_dare(bot, user, {"id": data["quiz"], "name": data["name"]}, score, total):
+            lines.append(line)
+        url = await invites.link(bot, call.from_user.id, "q", data["quiz"])
+        dare = link("⚔️ تحدَّ صديقك بهالامتحان", invites.share(
+            url, f"جبت {score} من {total} بـ«{data['name']}» ببيت السادس. تگدر تغلبني؟ 😏"), GREEN)
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
-    markup = kb(btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), [btn("✍️ الامتحانات", "exams_menu"), HOME])
+    markup = kb(dare, [btn("🔄 أعيده", f"st_start_{data['quiz']}", BLUE), btn("✍️ الامتحانات", "exams_menu", BLUE)], HOME)
     review = [f"❓ {esc(text)}\n❌ {esc(chosen)}\n✅ <b>{esc(right)}</b>" for text, chosen, right in data["wrong"]]
     body = "\n".join(lines)
     if review:

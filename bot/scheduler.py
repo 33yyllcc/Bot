@@ -8,7 +8,7 @@ from aiogram import Bot
 from bot import backup, broadcaster, clock, people, study
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
-from bot.ui import BLUE, HOME, btn, esc, kb, notify, send_long, short_name
+from bot.ui import BLUE, GREEN, HOME, btn, count, esc, kb, notify, send_long, short_name
 
 log = logging.getLogger(__name__)
 
@@ -88,8 +88,42 @@ async def birthdays(bot: Bot) -> None:
         await asyncio.sleep(0.05)
 
 
+async def streaks(bot: Bot) -> None:
+    """آخر اليوم: اللي عنده ستريك وما دخل اليوم يوصله تنبيه قبل ما ينطفي."""
+    rows = await db.all(
+        """SELECT user_id, current_streak, shields FROM users WHERE daily_alerts = 1 AND is_registered = 1
+           AND is_blocked = 0 AND current_streak >= 2 AND last_active_date = ?""", clock.day(-1))
+    texts = {row["user_id"]: (
+        f"🔥 <b>ستريكك {count(row['current_streak'], 'day')}، لا تخليه ينطفي!</b>\n\n"
+        "باقي على نهاية اليوم ساعات. ادخل دقيقة وحدة وخليه شغّال."
+        + ("\n🛡 <i>عندك درع يحميك، بس خليه ليوم تحتاجه.</i>" if row["shields"] else "")) for row in rows}
+    await send_paced(bot, list(texts), lambda user_id: bot.send_message(
+        user_id, texts[user_id], reply_markup=kb([btn("⭐ تحدي اليوم", "daily_open", GREEN), HOME])))
+
+
+async def champions(bot: Bot) -> None:
+    """كل جمعة: أبطال الأسبوع يوصلون للكل، حتى الأسبوع الجديد يبدي بحماس."""
+    if clock.today().weekday() != 4:
+        return
+    top = await db.all(
+        """SELECT u.full_name AS name, SUM(p.amount) AS total FROM points_log p JOIN users u ON u.user_id = p.user_id
+           WHERE p.day >= ? AND u.is_registered = 1 AND u.show_in_leaderboard = 1
+           GROUP BY u.user_id ORDER BY total DESC, u.user_id LIMIT 3""", clock.day(-6))
+    if not top:
+        return
+    lines = ["🏆 <b>أبطال هالأسبوع</b> 🇮🇶", ""]
+    lines += [f"{medal} {esc(short_name(row['name']))} · <b>{count(row['total'], 'point')}</b>"
+              for medal, row in zip("🥇🥈🥉", top, strict=False)]
+    lines += ["", "عاشت إيدهم 👏 الأسبوع الجديد يبدي هسه، ومكانك بيناتهم ينتظرك."]
+    users = [row["user_id"] for row in await db.all(
+        "SELECT user_id FROM users WHERE daily_alerts = 1 AND is_registered = 1 AND is_blocked = 0")]
+    await send_paced(bot, users, lambda user_id: bot.send_message(
+        user_id, "\n".join(lines), reply_markup=kb([btn("🏆 شوف مركزك", "leaderboard_week", BLUE),
+                                                    btn("🎁 ادعُ ربعك", "invite_menu", GREEN)])))
+
+
 JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays), (18, "capsules", capsules),
-        (20, "scold", scold)]
+        (19, "champions", champions), (20, "scold", scold), (21, "streaks", streaks)]
 
 
 async def due_jobs() -> list:

@@ -69,6 +69,11 @@ CREATE TABLE IF NOT EXISTS broadcasts (
     status TEXT DEFAULT 'running', last_id INTEGER DEFAULT 0,
     sent INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0, failed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS broadcast_messages (broadcast_id INTEGER, user_id INTEGER, message_id INTEGER);
+CREATE TABLE IF NOT EXISTS channel_joins (
+    channel_id TEXT, user_id INTEGER, joined INTEGER DEFAULT 0, PRIMARY KEY (channel_id, user_id));
+CREATE TABLE IF NOT EXISTS promos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id TEXT, title TEXT, url TEXT, goal INTEGER, joined INTEGER,
+    started_at INTEGER, ended_at INTEGER, by_id INTEGER, reason TEXT);
 """
 
 EXAMS_TABLES = """
@@ -106,9 +111,11 @@ NEW_COLUMNS = {
         "current_streak": "INTEGER DEFAULT 0", "longest_streak": "INTEGER DEFAULT 0", "last_active_date": "DATE",
         "study_buddy_id": "INTEGER", "is_blocked": "INTEGER DEFAULT 0", "shields": "INTEGER DEFAULT 0",
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
-        "last_place": "TEXT",
+        "last_place": "TEXT", "invited_by": "INTEGER", "invite_paid": "INTEGER DEFAULT 0",
+        "ref_code": "TEXT",
     },
-    "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0"},
+    "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0", "goal": "INTEGER DEFAULT 0",
+                      "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
     "main.broadcasts": {"options": "TEXT", "at": "INTEGER DEFAULT 0"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {
@@ -129,6 +136,9 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_users_registered ON users(is_registered);
 CREATE INDEX IF NOT EXISTS idx_users_points ON users(total_points);
 CREATE INDEX IF NOT EXISTS idx_users_invite ON users(invite_code);
+CREATE INDEX IF NOT EXISTS idx_users_invited ON users(invited_by);
+CREATE INDEX IF NOT EXISTS idx_users_ref ON users(ref_code);
+CREATE INDEX IF NOT EXISTS idx_channel_joins_user ON channel_joins(user_id, joined);
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_daily_answers_user ON daily_answers_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_daily_answers_q ON daily_answers_log(q_id);

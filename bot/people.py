@@ -112,8 +112,9 @@ async def forget(user_id: int) -> None:
     async with db.tx():
         await db.run("UPDATE users SET study_buddy_id = NULL WHERE study_buddy_id = ?", user_id)
         await db.run("DELETE FROM buddy_requests WHERE from_id = ? OR to_id = ?", user_id, user_id)
+        await db.run("UPDATE users SET invited_by = NULL WHERE invited_by = ?", user_id)
         await db.run("DELETE FROM fsm WHERE key LIKE ?", f"%:{user_id}")
         for table in ("users", "daily_answers_log", "student_tasks", "study_timers", "study_history", "time_capsules",
                       "user_achievements", "points_log", "counters", "group_requests", "exams.scores_history",
-                      "paused_exams", "staff"):
+                      "paused_exams", "staff", "channel_joins"):
             await db.run(f"DELETE FROM {table} WHERE user_id = ?", user_id)  # أسماء ثابتة من السطر اللي فوق

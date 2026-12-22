@@ -14,6 +14,7 @@ from bot.handlers import (
     extras,
     fallback,
     groups,
+    invite,
     menu,
     preferences,
     start,
@@ -28,7 +29,7 @@ def build_router() -> Router:
     root = Router()
     root.include_routers(
         errors.router, start.router, build_admin(), menu.router, subjects.router, exams.router, daily.router, timer.router,
-        tasks.router, buddy.router, groups.router, account.router, capsule.router,
+        tasks.router, buddy.router, groups.router, invite.router, account.router, capsule.router,
         preferences.router, board.router, extras.router, doors.router, fallback.router,
     )
     return root

@@ -6,7 +6,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, membership, people, points, screens
+from bot import clock, invites, membership, people, points, screens
 from bot.database import db
 from bot.ui import GREEN, SHAKE, age_on, btn, date_in, esc, kb, person_name, react, short_name, show, toast
 
@@ -40,28 +40,34 @@ async def enter(event, bot: Bot, user, role: str | None, effect: str | None = No
 async def after_entry(bot: Bot, user) -> None:
     """بعد ما يدخل: أوسمته الجديدة، ودعوته إذا جاي من رابط شريك أو مجموعة. (اللي واگف على شاشة الاشتراك ينتظر.)"""
     await points.celebrate(bot, user["user_id"])
+    await invites.settle(bot, user)
     if user["pending_link"]:
         await db.run("UPDATE users SET pending_link = NULL WHERE user_id = ?", user["user_id"])
         await open_link(bot, user["user_id"], user["pending_link"])
 
 
 async def open_link(bot: Bot, user_id: int, payload: str) -> None:
-    from bot.handlers import buddy, groups  # هنا حتى ما يصير استيراد دائري
+    from bot.handlers import buddy, groups, invite  # هنا حتى ما يصير استيراد دائري
 
     kind, _, code = payload.partition("_")
     if kind == "b":
         await buddy.open_invite(bot, user_id, code)
     elif kind == "g":
         await groups.request_join(bot, user_id, code)
+    elif kind == "q":
+        await invite.open_dare(bot, user_id, code)
+    elif kind == "d":
+        await invite.open_daily(bot, user_id, code)
 
 
 @router.message(CommandStart())
 async def start(message: Message, command: CommandObject, state: FSMContext, bot: Bot, user, role) -> None:
     await state.clear()
     payload = (command.args or "")[:40]
-    if payload[:2] in ("b_", "g_"):
+    await invites.remember(user, payload)
+    if payload[:2] in ("b_", "g_", "q_", "d_"):
         await db.run("UPDATE users SET pending_link = ? WHERE user_id = ?", payload, user["user_id"])
-        user = await people.get(user["user_id"])
+    user = await people.get(user["user_id"])
     if user["is_registered"]:
         await enter(message, bot, user, role)
     else:

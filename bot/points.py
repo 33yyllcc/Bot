@@ -1,4 +1,4 @@
-"""النقاط، الألقاب، والأوسمة الـ 48. كل وسام إله شرط حقيقي ينقاس."""
+"""النقاط، الألقاب، والأوسمة الـ 51. كل وسام إله شرط حقيقي ينقاس."""
 
 from aiogram import Bot
 
@@ -56,6 +56,9 @@ BADGES = {
     "a41": ("💬", "المتفاعل", "جاوبت 10 تحديات يومية"),
     "a42": ("🛡", "الدرع", "درعك حمى الستريك من يوم غياب"),
     "a43": ("🐲", "قاتل الوحوش", "80% أو أكثر بأصعب امتحان"),
+    "a49": ("📨", "السفير", "صديق سجل من رابط دعوتك"),
+    "a50": ("🧲", "القائد", "5 طلاب سجلوا من رابطك"),
+    "a51": ("🌍", "صانع الجيل", "20 طالب سجلوا من رابطك"),
     "a44": ("💎", "الثمين", "10 أوسمة"),
     "a45": ("🏅", "المتوج", "20 وسام"),
     "a46": ("🌌", "العالمي", "30 وسام"),
@@ -176,6 +179,9 @@ async def _earned(user_id: int) -> set[str]:
         """SELECT MAX(total) FROM (SELECT SUM(amount) AS total FROM points_log
            WHERE user_id = ? GROUP BY day)""", user_id, default=0) >= 50)
     give("a41", await db.value("SELECT COUNT(*) FROM daily_answers_log WHERE user_id = ?", user_id) >= 10)
+    invited = await db.value("SELECT COUNT(*) FROM users WHERE invited_by = ? AND invite_paid = 1", user_id)
+    for badge, need in (("a49", 1), ("a50", 5), ("a51", 20)):
+        give(badge, invited >= need)
     days = await db.value("SELECT julianday('now') - julianday(join_date) FROM users WHERE user_id = ?",
                           user_id, default=0)
     for badge, need in (("a31", 30), ("a32", 90), ("a33", 365)):

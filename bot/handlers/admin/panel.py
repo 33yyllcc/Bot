@@ -22,11 +22,14 @@ STARTED = time.monotonic()
 @router.callback_query(F.data == "owner_panel")
 async def panel(call: CallbackQuery, role) -> None:
     active = await db.value("SELECT COUNT(*) FROM users WHERE last_active_date = ?", clock.day())
+    funded = await db.value("SELECT COUNT(*) FROM channels WHERE goal > 0")
     await show(call, f"👑 <b>لوحة المالك</b>\n\n🟢 نشطين اليوم: <b>{count(active, 'student')}</b>", kb(
-        [btn("📊 الأرقام", "owner_stats", BLUE), btn("🖥 السيرفر", "server_stats", BLUE)],
-        [btn("📢 إذاعة", "broad_msg", BLUE), btn("➕ إضافة محتوى", "admin_panel", GREEN)],
+        btn("📊 الأرقام", "owner_stats", BLUE),
+        [btn("📢 إذاعة", "broad_msg", BLUE), btn(f"💰 تمويل ({funded})" if funded else "💰 تمويل", "promo_menu", GREEN)],
+        btn("➕ إضافة محتوى", "admin_panel", GREEN),
         [btn("👥 الكادر", "staff_menu", BLUE), btn("⚙️ الإعدادات", "settings_main", BLUE)],
-        [btn("💾 نسخة احتياطية", "owner_backup", GREEN), btn("📤 استرجاع", "owner_restore", RED)],
+        btn("🖥 السيرفر", "server_stats"),
+        [btn("💾 نسخة احتياطية", "owner_backup"), btn("📤 استرجاع", "owner_restore", RED)],
         [btn("⬇️ تحديث البوت", "owner_update", GREEN) if role == FOUNDER else None,
          btn("🔄 إعادة تشغيل", "owner_restart", RED)], HOME))
 
@@ -63,11 +66,15 @@ async def stats(call: CallbackQuery) -> None:
     questions = await db.value("SELECT COUNT(*) FROM questions")
     quizzes = await db.value("SELECT COUNT(*) FROM quizzes")
     groups = await db.value("SELECT COUNT(*) FROM study_groups")
+    invited = await db.one(
+        """SELECT COUNT(*) AS everyone, SUM(join_date >= ?) AS week FROM users
+           WHERE invited_by IS NOT NULL AND invite_paid = 1""", week)
     lines = [
         "📊 <b>الأرقام</b>", "",
         f"👥 مسجلين: <b>{people['registered'] or 0:,}</b> من {people['everyone']:,} فتحوا البوت",
         f"🟢 نشطين اليوم: <b>{people['today'] or 0:,}</b>   هالأسبوع: <b>{people['week'] or 0:,}</b>",
-        f"🆕 جدد هالأسبوع: {people['fresh'] or 0:,}   🚫 حاظرين: {people['blocked'] or 0:,}", "",
+        f"🆕 جدد هالأسبوع: {people['fresh'] or 0:,}   🚫 حاظرين: {people['blocked'] or 0:,}",
+        f"🎁 جوا من دعوة: <b>{invited['everyone']:,}</b>   هالأسبوع: {invited['week'] or 0:,}", "",
         f"📝 امتحانات هالأسبوع: <b>{exams['n']:,}</b>" + (f" (المعدل {exams['average']:.0f}%)" if exams["n"] else ""),
         f"🔝 أكثر امتحان: {esc(top['name'])} ({top['n']:,})" if top else None,
         f"⏱ دراسة هالأسبوع: {duration(minutes)}",

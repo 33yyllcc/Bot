@@ -60,8 +60,8 @@ async def partners(call: CallbackQuery, user) -> None:
     text = ("🤝 <b>الدراسة ويه الربع أحلى</b>\n\n"
             f"🧑‍🤝‍🧑 شريكك: <b>{esc(short_name(buddy['full_name'])) if buddy else 'ماكو بعد'}</b>\n"
             f"👥 مجموعتك: <b>{esc(group['name']) if group else 'ماكو بعد'}</b>")
-    await show(call, text, kb(btn("🧑‍🤝‍🧑 الشريك الدراسي", "buddy_menu", BLUE),
-                              btn("👥 المجموعة", "group_menu", BLUE), HOME))
+    await show(call, text, kb([btn("🧑‍🤝‍🧑 الشريك", "buddy_menu", BLUE), btn("👥 المجموعة", "group_menu", BLUE)],
+                              btn("🎁 ادعُ ربعك واكسب نقاط", "invite_menu", GREEN), HOME))
 
 
 @router.callback_query(F.data == "buddy_menu")
