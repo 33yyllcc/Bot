@@ -1,5 +1,7 @@
 """المستخدمين: الحساب، الستريك، الرتب، وحذف الحساب بالكامل."""
 
+import hashlib
+import hmac
 import secrets
 from datetime import date
 
@@ -8,6 +10,7 @@ from aiogram.types import User
 from bot import clock
 from bot.config import config
 from bot.database import db
+from bot.store import store
 
 FOUNDER, OWNER, ADMIN = "founder", "owner", "admin"
 ROLE_NAMES = {FOUNDER: "المؤسس 👑", OWNER: "مالك 👑", ADMIN: "أدمن 🛠"}
@@ -40,6 +43,8 @@ async def touch(person: User):
             "INSERT OR IGNORE INTO users (user_id, first_name, username, show_in_leaderboard) VALUES (?, ?, ?, 0)",
             person.id, person.first_name, username,
         )
+    elif user["banned"]:
+        return user
     elif (user["first_name"], user["username"], user["is_blocked"]) != (person.first_name, username, 0):
         await db.run(
             "UPDATE users SET first_name = ?, username = ?, is_blocked = 0 WHERE user_id = ?",
@@ -109,12 +114,25 @@ async def find(text: str):
     )
 
 
+def left_mark(user_id: int) -> str:
+    """بصمة ما ينعرف منها صاحبها: بس نعرف إن هالحساب انحذف قبل، حتى ما تنحسب دعوته مرتين."""
+    if not (salt := store.get("salt")):
+        salt = secrets.token_hex(16)
+        store.set(salt=salt)
+    return hmac.new(salt.encode(), str(user_id).encode(), hashlib.sha256).hexdigest()
+
+
+async def was_here(user_id: int) -> bool:
+    return bool(await db.value("SELECT 1 FROM left_marks WHERE mark = ?", left_mark(user_id)))
+
+
 async def forget(user_id: int) -> None:
     """حذف الحساب: ولا سطر يبقى باسم الطالب."""
     from bot.groups import leave  # هنا حتى ما يصير استيراد دائري
 
     await leave(user_id)
     async with db.tx():
+        await db.run("INSERT OR IGNORE INTO left_marks VALUES (?, ?)", left_mark(user_id), clock.day())
         await db.run("UPDATE users SET study_buddy_id = NULL WHERE study_buddy_id = ?", user_id)
         await db.run("DELETE FROM buddy_requests WHERE from_id = ? OR to_id = ?", user_id, user_id)
         await db.run("UPDATE users SET invited_by = NULL WHERE invited_by = ?", user_id)

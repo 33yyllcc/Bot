@@ -8,6 +8,7 @@ from bot.database import db
 
 STEPS = (0, 2, 7)  # أيام قبل كل مراجعة
 A_TIME = 10
+A_DAY = 10  # نقاط تصحيح الأخطاء باليوم: الغلط بالقصد وتصحيحه ما يصير طريق للنقاط
 
 _WHERE = """FROM mistakes m JOIN questions q ON q.id = m.question_id JOIN quizzes z ON z.id = q.quiz_id
             LEFT JOIN topics t ON t.id = z.topic_id LEFT JOIN chapters c ON c.id = COALESCE(z.chapter_id, t.chapter_id)
@@ -21,21 +22,20 @@ async def wrong(user_id: int, question_id: int) -> None:
         user_id, question_id, clock.day(STEPS[0]), clock.epoch())
 
 
-async def right(user_id: int, question_id: int) -> bool:
-    """جاوبه صح بوقته: يصعد درجة. يرجع True إذا صارن 3 وانشال من أخطائه."""
+async def right(user_id: int, question_id: int) -> int | None:
+    """جاوبه صح بوقته: يصعد درجة. إذا صارن 3 ينشال من أخطائه ويرجع نقاطه، وإلا None."""
     async with db.tx():
         row = await db.one("SELECT stage, due FROM mistakes WHERE user_id = ? AND question_id = ?", user_id, question_id)
         if not row or row["due"] > clock.day():
-            return False
+            return None
         stage = row["stage"] + 1
         if stage < len(STEPS):
             await db.run("UPDATE mistakes SET stage = ?, due = ? WHERE user_id = ? AND question_id = ?",
                          stage, clock.day(STEPS[stage]), user_id, question_id)
-            return False
+            return None
         await db.run("DELETE FROM mistakes WHERE user_id = ? AND question_id = ?", user_id, question_id)
         await points.bump(user_id, "fixed", "")
-        await points.award(user_id, 1, "fixed")
-    return True
+        return await points.award_capped(user_id, 1, "fixed", A_DAY)
 
 
 async def due_count(user_id: int) -> int:

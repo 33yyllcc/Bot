@@ -14,12 +14,13 @@ from aiogram.types import CallbackQuery, FSInputFile, Message
 from bot import backup, chats, kept, room_board
 from bot.config import config
 from bot.filters import FOUNDER_ONLY
+from bot.store import store
 from bot.ui import RED, ask, back, btn, count, esc, kb, show, toast
 
 router = Router()
 log = logging.getLogger(__name__)
 
-SEND_LIMIT, RECEIVE_LIMIT = 49 * 1024 * 1024, 20 * 1024 * 1024  # حدود تليگرام للبوتات
+RECEIVE_LIMIT = 20 * 1024 * 1024  # حد تليگرام: ملف أكبر ما ينزله البوت
 
 
 class Restore(StatesGroup):
@@ -31,13 +32,42 @@ def waiting_room() -> Path:
     return backup.folder() / "incoming"
 
 
+AUTO = {"": "طافية", "week": "كل جمعة", "day": "كل يوم"}
+
+
 @router.callback_query(F.data == "owner_backup")
+async def menu(call: CallbackQuery) -> None:
+    await show(call, "💾 <b>النسخة الاحتياطية</b>\n\nملف واحد بي كلشي: الطلاب، النقاط، الامتحانات، والإعدادات. "
+                     "إذا السيرفر خرب أو انمسح، ترجع البوت منه.\n\n"
+                     f"🔁 توصل المؤسس وحدها: <b>{AUTO[store.get('auto_backup', '')]}</b>\n"
+                     "<i>شغّلها وارتاح: النسخ الليلية تبقى بنفس السيرفر، فإذا راح السيرفر تروح وياه.</i>\n\n"
+                     + ("🔐 تنقفل بكلمة سر النسخ مالتك." if config.backup_password else
+                        "⚠️ بدون كلمة سر، وبيها أسماء الطلاب. حتى تنقفل، بالسيرفر: <code>sudo bait settings</code>"),
+               kb(btn("💾 دزلي نسخة هسه", "backup_now"),
+                  btn(f"🔁 التلقائية: {AUTO[store.get('auto_backup', '')]}", "backup_auto"), back("owner_panel")))
+
+
+@router.callback_query(F.data == "backup_auto", FOUNDER_ONLY)
+async def auto(call: CallbackQuery) -> None:
+    order = list(AUTO)
+    now = order[(order.index(store.get("auto_backup", "")) + 1) % len(order)]
+    store.set(auto_backup=now or None)
+    await toast(call, f"🔁 النسخة التلقائية: {AUTO[now]}")
+    await menu(call)
+
+
+@router.callback_query(F.data == "backup_auto")
+async def auto_founder_only(call: CallbackQuery) -> None:
+    await toast(call, "النسخة التلقائية بيد المؤسس بس", alert=True)
+
+
+@router.callback_query(F.data == "backup_now")
 async def make(call: CallbackQuery, bot: Bot) -> None:
     await toast(call, "💾 نجهز النسخة…")
     path = await backup.make()
     size = path.stat().st_size
     try:
-        if size > SEND_LIMIT:
+        if size > backup.SEND_LIMIT:
             await show(call, f"💾 النسخة جاهزة بس أكبر من حد تليگرام ({size // 1_048_576} MB).\n"
                              f"مكانها بالسيرفر: <code>{esc(path)}</code>", kb(back("owner_panel")))
             return

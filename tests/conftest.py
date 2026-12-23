@@ -21,7 +21,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from bot import alerts, app, broadcaster, chats, clock, contests, kept, membership, room_board, ui
 from bot.config import config
 from bot.database import db
-from bot.handlers import telegram_groups
+from bot.handlers import exams, telegram_groups
 from bot.handlers.admin.intake import Board
 from bot.middlewares import Pace
 from bot.ui import Painted
@@ -476,6 +476,7 @@ def data_dir(tmp_path):
 @pytest.fixture
 async def world(data_dir, dispatcher, monkeypatch, caplog):
     monkeypatch.setattr(Pace, "LIMIT", 10_000)
+    monkeypatch.setattr(exams, "TOO_FAST", 0)
     monkeypatch.setattr(Board, "WAIT", 0)
     monkeypatch.setattr(telegram_groups, "GREET_AFTER", 0)
     caplog.set_level(logging.ERROR)

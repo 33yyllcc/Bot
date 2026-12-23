@@ -61,7 +61,7 @@ async def member_moved(update: ChatMemberUpdated, bot: Bot) -> None:
 async def bot_moved(update: ChatMemberUpdated, bot: Bot) -> None:
     status = update.new_chat_member.status
     if update.chat.type == "private":  # حظر البوت أو رجّعه: عدد الطلاب بالإذاعة يبقى مضبوط
-        await db.run("UPDATE users SET is_blocked = ? WHERE user_id = ?",
+        await db.run("UPDATE users SET is_blocked = ? WHERE user_id = ? AND banned = 0",
                      int(status == ChatMemberStatus.KICKED), update.chat.id)
         return
     if update.chat.type in chats.GROUPS:

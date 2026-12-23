@@ -19,7 +19,8 @@ async def menu(call: CallbackQuery, bot: Bot, user) -> None:
     url = await invites.link(bot, user_id)
     lines = ["🎁 <b>ادعُ ربعك واكسب</b>", "",
              f"كل صديق يسجل من رابطك: إلك <b>+{count(invites.INVITER_POINTS, 'point')}</b>، "
-             f"وإله <b>+{count(invites.NEWCOMER_POINTS, 'point')}</b> هدية بداية.", "",
+             f"وإله <b>+{count(invites.NEWCOMER_POINTS, 'point')}</b> هدية بداية.",
+             f"<i>النقاط لأول {invites.PAID_A_DAY} باليوم، والباقي ينحسبون بالعدد والهدايا.</i>", "",
              f"👥 دعوت: <b>{count(done, 'student') if done else 'ولا واحد بعد'}</b>"
              + (f"   ⭐ كسبت: <b>{count(earned, 'point')}</b>" if earned else "")]
     if coming := invites.next_gift(done):

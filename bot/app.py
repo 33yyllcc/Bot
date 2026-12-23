@@ -16,7 +16,7 @@ from aiogram.exceptions import TelegramNetworkError, TelegramServerError, Telegr
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.types import CallbackQuery
 
-from bot import backup, broadcaster, chats, commands, scheduler, updates, vault
+from bot import backup, broadcaster, calm, chats, commands, scheduler, updates, vault
 from bot.config import config
 from bot.database import db
 from bot.handlers import build_router, telegram_groups
@@ -31,6 +31,9 @@ log = logging.getLogger(__name__)
 # العضوية: حتى نعرف أول ما طالب يشترك بقناة، أو يحظر البوت
 UPDATES = ["message", "callback_query", "chat_member", "my_chat_member", "inline_query", "chosen_inline_result",
            "poll_answer"]
+
+
+AT_ONCE = 1000  # ضغطات تنخدم بنفس اللحظة. الباقي ينتظر دوره عند تليگرام، فالذاكرة ما تنفجر بعد انقطاع
 
 
 def setup_logs() -> None:
@@ -55,8 +58,10 @@ async def open_data() -> None:
 
 
 def build_bot(**extra) -> Bot:
-    return Bot(config.bot_token,
-               default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True), **extra)
+    bot = Bot(config.bot_token,
+              default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True), **extra)
+    bot.session.middleware(calm.Calm())
+    return bot
 
 
 def build_dispatcher() -> Dispatcher:
@@ -118,7 +123,7 @@ async def main() -> None:
             await notify(bot, waiting, "✅ رجع البوت يشتغل.")
         updates.resume(bot)
         log.info("البوت يشتغل. البيانات بـ %s", config.data_dir)
-        await dp.start_polling(bot, allowed_updates=UPDATES)
+        await dp.start_polling(bot, allowed_updates=UPDATES, tasks_concurrency_limit=AT_ONCE)
     finally:
         clock_work.cancel()
         await bot.session.close()

@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery
 
 from bot import clock, invites, points
 from bot.database import db
+from bot.kept import kept
 from bot.ui import BLUE, HOME, LINE, btn, count, esc, fixed, kb, link, show, toast
 
 router = Router()
@@ -20,6 +21,16 @@ def options_for(question, user_id: int) -> list[str]:
         (question["correct"], question["w1"], question["w2"], question["w3"])) if option]
     random.Random(f"{user_id}:{question['id']}").shuffle(options)
     return options
+
+
+async def results(question_id: int):
+    """(كم جاوب، كم صح). من يصيرون هواية تنحسب كل 20 ثانية: وقت الإذاعة آلاف يجاوبون سوا."""
+    def count_all(where=db):
+        return where.one("SELECT COUNT(*) AS everyone, SUM(is_correct) AS good FROM daily_answers_log WHERE q_id = ?",
+                         question_id)
+
+    stats = await kept(f"daily:{question_id}", lambda: count_all(db.slow), 20)
+    return stats if stats["everyone"] >= 500 else await count_all()
 
 
 @router.callback_query(F.data == "daily_open")
@@ -52,8 +63,7 @@ async def display(call: CallbackQuery, question, user, effect: str | None = None
             [fixed(btn(LETTERS[i], f"day_{question['id']}_{i}"), BLUE) for i in range(len(options))], HOME),
             photo=question["photo"])
         return
-    stats = await db.one("SELECT COUNT(*) AS everyone, SUM(is_correct) AS good FROM daily_answers_log WHERE q_id = ?",
-                         question["id"])
+    stats = await results(question["id"])
     text += f"✅ الجواب: <b>{esc(question['correct'])}</b>\n{LINE}\n"
     text += "🎉 <b>جاوبت صح!</b>" if given["is_correct"] else "💡 <b>هالمرة ما زبطت، والجاية إلك.</b>"
     if question["why"]:

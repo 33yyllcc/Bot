@@ -16,6 +16,7 @@ router = Router()
 
 LETTERS = ("أ", "ب", "ج", "د")
 QUICK_A_DAY = 10  # نقاط الامتحان السريع باليوم
+TOO_FAST = 1500  # ملي ثانية: محد يقرا السؤال وخياراته بأقل منها، فالضغط العشوائي ما يجمع نقاط
 SHORT = 24  # خيار أطول من هذا ينكتب بالرسالة، والزر يصير حرف
 TRACK = 12  # لحد هالعدد كل سؤال إله نقطة ملونة
 
@@ -110,7 +111,7 @@ async def ask_question(call: CallbackQuery, state: FSMContext) -> None:
     options = library.options_of(question)
     random.shuffle(options)
     data.update(options=options, right=question["correct_answer"], text=question["question_text"], why=question["why"],
-                photo=question["photo"], open=True)
+                photo=question["photo"], open=True, asked=clock.millis())
     await state.set_data(data)
     sid, n = data["sid"], data["n"]
     text, short = head(data) + f"\n\n{esc(data['text'])}", all(len(option) <= SHORT for option in options)
@@ -160,14 +161,18 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
         data["score"] += 1
         if data["row"]:
             await db.run("UPDATE exams.scores_history SET score = ? WHERE id = ?", data["score"], data["row"])
-        if data["first"]:
+        hasty = clock.millis() - data.get("asked", 0) < TOO_FAST
+        if data["first"] and not hasty:
             await points.award(user["user_id"], points.EXAM_POINT, "exam")
-        elif data.get("kind") == "quick":
+            data["earned"] = data.get("earned", 0) + points.EXAM_POINT
+        elif data.get("kind") == "quick" and not hasty:
             data["earned"] += await points.award_capped(user["user_id"], 1, "quick", QUICK_A_DAY)
         result = "✅ <b>صح!</b>" + (f"  🔥 {data['run']} ورا بعض" if data["run"] >= 3 else "")
-        if await mistakes.right(user["user_id"], question_id):
+        if hasty and (data["first"] or data.get("kind") == "quick"):
+            result += "\n⚡ <i>جاوبت قبل ما تقرا، فهذا بدون نقطة. على كيفك.</i>"
+        if (gained := await mistakes.right(user["user_id"], question_id)) is not None:
             data["fixed"] = data.get("fixed", 0) + 1
-            result += "\n🧠 جاوبته صح 3 مرات، وانشال من أخطائك. ⭐ +1"
+            result += "\n🧠 جاوبته صح 3 مرات، وانشال من أخطائك." + (" ⭐ +1" if gained else "")
     else:
         await mistakes.wrong(user["user_id"], question_id)
         data["wrong"].append([data["text"], chosen, right])
@@ -249,7 +254,7 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
     share = score / total if total else 0
     lines = [f"🏁 <b>{esc(data['name'])}</b>", "", f"{bar(score, total)}  <b>{score} من {total}</b> ({share:.0%})",
              f"⏱ {seconds // 60}:{seconds % 60:02d}"]
-    if gained := score if data["first"] else data.get("earned", 0):
+    if gained := data.get("earned", 0):
         lines.append(f"⭐ +{count(gained, 'point')}")
     if data.get("fixed"):
         lines.append(f"🧠 صححت {count(data['fixed'], 'mistake')} نهائياً")

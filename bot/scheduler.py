@@ -4,11 +4,15 @@ import asyncio
 import logging
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import FSInputFile
 
 from bot import backup, broadcaster, clock, contests, people, plans, room_board, rooms, study, syllabus
 from bot.broadcaster import in_background, send_paced
+from bot.config import config
 from bot.database import db
 from bot.handlers import telegram_groups
+from bot.store import store
 from bot.ui import HOME, btn, count, esc, kb, notify, send_long, short_name
 
 log = logging.getLogger(__name__)
@@ -61,6 +65,27 @@ async def capsules(bot: Bot) -> None:
         await asyncio.sleep(0.05)
 
 
+async def backup_home(bot: Bot) -> None:
+    """النسخة اللي توصل المؤسس وحدها (كل يوم أو كل جمعة)، حتى تبقى عنده حتى لو راح السيرفر."""
+    when = store.get("auto_backup")
+    if not when or (when == "week" and clock.today().weekday() != 4):
+        return
+    for old in sorted(backup.folder().glob("auto-*.zip"))[:-1]:  # اللي ما انرسلت قبل ما تتراكم وتترس القرص
+        old.unlink()
+    path = await backup.make("auto")
+    try:
+        if path.stat().st_size > backup.SEND_LIMIT:
+            await notify(bot, config.founder_id,
+                         f"💾 النسخة التلقائية أكبر من حد تليگرام. مكانها بالسيرفر:\n<code>{esc(path)}</code>")
+            return
+        await bot.send_document(config.founder_id, FSInputFile(path), disable_notification=True,
+                                caption=f"💾 <b>النسخة التلقائية</b> · {clock.day()}\nخليها عندك. ترجعها من 📤 استرجاع.")
+        path.unlink()
+    except TelegramAPIError as error:
+        log.error("النسخة التلقائية ما انرسلت: %s", error)
+        await notify(bot, config.founder_id, f"⚠️ النسخة التلقائية ما انرسلت. تلگاها بالسيرفر:\n<code>{esc(path)}</code>")
+
+
 async def tidy(_: Bot) -> None:
     """نسخة الليل، وتنظيف العدادات القديمة."""
     await backup.make_daily()
@@ -71,6 +96,7 @@ async def tidy(_: Bot) -> None:
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
     await db.run("DELETE FROM lessons WHERE date < ?", clock.day(-1))
     await db.run("DELETE FROM mistakes WHERE question_id NOT IN (SELECT id FROM questions)")
+    await db.run("PRAGMA optimize")  # يعرف أي فهرس أسرع بعد ما كبرت البيانات
 
 
 async def birthdays(bot: Bot) -> None:
@@ -109,7 +135,7 @@ async def champions(bot: Bot) -> None:
     """كل جمعة: أبطال الأسبوع يوصلون للكل، حتى الأسبوع الجديد يبدي بحماس."""
     if clock.today().weekday() != 4:
         return
-    top = await db.all(
+    top = await db.slow.all(
         """SELECT u.full_name AS name, SUM(p.amount) AS total FROM points_log p JOIN users u ON u.user_id = p.user_id
            WHERE p.day >= ? AND u.is_registered = 1 AND u.show_in_leaderboard = 1
            GROUP BY u.user_id ORDER BY total DESC, u.user_id LIMIT 3""", clock.day(-6))
@@ -132,7 +158,7 @@ async def champions(bot: Bot) -> None:
             [btn("🏆 شوف مركزك", "leaderboard_week"), btn("🎁 ادعُ ربعك", "invite_menu")])))
 
 
-JOBS = [(4, "tidy", tidy), (8, "morning", morning), (9, "birthdays", birthdays),
+JOBS = [(4, "tidy", tidy), (5, "backup_home", backup_home), (8, "morning", morning), (9, "birthdays", birthdays),
         (15, "syllabus", syllabus.remind), (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules),
         (19, "champions", champions), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
         (21, "streaks", streaks)]

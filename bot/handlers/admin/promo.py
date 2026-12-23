@@ -1,5 +1,6 @@
 """التمويل: قناة تصير اشتراك إجباري لحد ما يشتركون بيها عدد محدد من البوت، وبعدها تنشال وحدها."""
 
+import re
 import time
 
 from aiogram import Bot, F, Router
@@ -14,7 +15,7 @@ from bot.ui import RED, ask, back, btn, clip, esc, kb, number_in, show, toast, w
 
 router = Router()
 
-GOALS = (100, 250, 500, 1000, 2500, 5000)
+GOALS = (500, 1000, 2500, 5000, 10_000, 15_000, 20_000, 30_000, 50_000)
 RANGE = (1, 1_000_000)
 HOW = ("1️⃣ خلي البوت <b>أدمن</b> بالقناة اللي تريد تمولها.\n"
        "2️⃣ دز معرفها (مثل <code>@mychannel</code>)، أو وجّه أي منشور منها لهنا.")
@@ -25,6 +26,16 @@ class Promo(StatesGroup):
     url = State()
     goal = State()
     change = State()
+
+
+def goal_in(text: str) -> int | None:
+    """عدد التمويل مثل ما ينكتب: 50000، ٥٠٬٠٠٠، 50k، 50 ألف."""
+    text = re.sub(r"[\s,،٬.]", "", text.lower())
+    short = re.fullmatch(r"(\d+)(k|ك|ألف|الف|آلاف|الاف)", text)
+    if short:
+        thousands = number_in(short[1], 1, RANGE[1] // 1000)
+        return thousands * 1000 if thousands else None
+    return number_in(text, *RANGE)
 
 
 def since(epoch: int) -> str:
@@ -65,9 +76,12 @@ def _taken(row) -> str | None:
 async def _ask_goal(event, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
     await state.set_data({"channel": channel_id, "url": url, "title": clip(title or "القناة", 50)})
     cells = [btn(f"{goal:,}", f"promo_goal_{goal}") for goal in GOALS]
+    students = await db.value("SELECT COUNT(*) FROM users WHERE is_registered = 1 AND is_blocked = 0")
     await ask(event, state, Promo.goal,
               f"💰 <b>{esc(title or 'القناة')}</b> (2 من 2)\n\nكم مشترك تريد توصللها من البوت؟\n"
-              "اختار عدد، أو اكتب الرقم اللي تريده.", "promo_menu", cells[:3], cells[3:])
+              "اختار عدد، أو اكتب الرقم اللي تريده (مثل 50000 أو 50k).\n\n"
+              f"<i>طلاب البوت هسه: {students:,}. العدد الأكبر منهم يكمل ويه الطلاب الجدد.</i>",
+              "promo_menu", *[cells[i:i + 3] for i in range(0, len(cells), 3)])
 
 
 async def _found(event, state: FSMContext, bot: Bot, target) -> None:
@@ -131,7 +145,7 @@ async def goal_button(call: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(Promo.goal, F.text)
 async def goal_typed(message: Message, state: FSMContext) -> None:
-    goal = number_in(message.text, *RANGE)
+    goal = goal_in(message.text)
     if goal is None:
         await message.answer(f"⚠️ اكتب رقم من {RANGE[0]} إلى {RANGE[1]:,}.")
         return
@@ -188,7 +202,7 @@ async def ask_change(call: CallbackQuery, state: FSMContext) -> None:
 @router.message(Promo.change, F.text)
 async def got_change(message: Message, state: FSMContext) -> None:
     row = await db.one("SELECT * FROM channels WHERE channel_id = ? AND goal > 0", (await state.get_data())["channel"])
-    goal = number_in(message.text, *RANGE)
+    goal = goal_in(message.text)
     if row and (goal is None or goal <= (row["joined"] or 0)):
         await message.answer(f"⚠️ اكتب رقم أكبر من اللي اشتركوا ({row['joined'] or 0:,})، ولحد {RANGE[1]:,}.")
         return

@@ -65,6 +65,7 @@ async def give(call: CallbackQuery, state: FSMContext, bot: Bot, role) -> None:
         return
     await db.run("INSERT OR REPLACE INTO staff (user_id, role, added_by) VALUES (?, ?, ?)",
                  data["target"], chosen, call.from_user.id)
+    await db.run("UPDATE users SET banned = 0, is_blocked = 0 WHERE user_id = ? AND banned = 1", data["target"])
     await toast(call, "✅ تم")
     await menu(call)
     await commands.for_person(bot, data["target"], staff=True)

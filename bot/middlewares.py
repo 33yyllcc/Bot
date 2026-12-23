@@ -11,7 +11,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, Message
 
 from bot import membership, paused, people, points, screens
-from bot.ui import _answered, toast
+from bot.ui import _answered, notify, toast
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,13 @@ class Person(BaseMiddleware):
 
     async def __call__(self, handler, event, data):
         user = await people.touch(event.from_user)
+        if user["banned"]:
+            text = "🚫 حسابك موقوف من الإدارة."
+            if isinstance(event, CallbackQuery):
+                await toast(event, text, alert=True)
+            elif (event.text or "").startswith("/start"):
+                await notify(data["bot"], event.from_user.id, text)
+            return None
         badges: list[str] = []
         if user["is_registered"]:
             user, badges = await people.check_in(user)

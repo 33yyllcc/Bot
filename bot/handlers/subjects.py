@@ -11,7 +11,7 @@ from aiogram.utils.chat_action import ChatActionSender
 
 from bot import library, points
 from bot.database import db
-from bot.handlers.menu import send_content
+from bot.handlers.menu import protected, send_content
 from bot.ui import HOME, back, btn, deliver, esc, kb, show, toast
 
 router = Router()
@@ -144,7 +144,8 @@ async def send_files(bot: Bot, user_id: int, files: list) -> None:
                 await deliver(lambda one=part[0]: send_content(bot, user_id, one))
             else:
                 await deliver(lambda part=part: bot.send_media_group(user_id, [
-                    InputMediaPhoto(media=file["file_id"], caption=file["text_data"]) for file in part]))
+                    InputMediaPhoto(media=file["file_id"], caption=file["text_data"]) for file in part],
+                    protect_content=protected()))
         album.clear()
 
     for file in files:

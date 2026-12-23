@@ -23,6 +23,7 @@ FILES = ("users.db", "exams.db")
 SETTINGS = "bot_settings.json"
 NEEDS = {"users.db": {"users", "staff"}, "exams.db": {"questions", "buttons"}}
 KEEP = 7
+SEND_LIMIT = 49 * 1024 * 1024  # حد تليگرام لملف يدزه البوت
 SIZE_LIMIT = 200 * 1024 * 1024
 
 

@@ -181,7 +181,7 @@ async def answered(poll_id: str, person: User, choice: int) -> None:
             spent if good else 0, contest["n"])).rows
         await db.run("UPDATE contests SET answers = answers + 1 WHERE id = ?", contest["id"])
     user = await people.get(person.id)
-    if not counted or not user or not user["is_registered"]:
+    if not counted or not user or not user["is_registered"] or user["banned"]:
         return
     question = int(contest["questions"].split(",")[contest["n"] - 1])
     await (mistakes.right if good else mistakes.wrong)(person.id, question)
@@ -226,7 +226,7 @@ async def finish(bot: Bot, contest_id: int) -> None:
         log.warning("نتيجة المسابقة ما نزلت بالكروب %s: %s", contest["chat_id"], error)
     for place, row in enumerate(rows):
         user = await people.get(row["user_id"])
-        if not user or not user["is_registered"]:
+        if not user or not user["is_registered"] or user["banned"]:
             continue
         won = place == 0 and row["good"] and len(rows) >= CROWD
         await points.award_capped(row["user_id"], row["good"] + (PRIZE if won else 0), "contest", A_DAY)

@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery
 
 from bot import screens
 from bot.database import db
+from bot.store import store
 from bot.ui import HOME, back, deliver, esc, kb, show, toast
 
 router = Router()
@@ -59,20 +60,25 @@ async def press(call: CallbackQuery, bot: Bot, user, role) -> None:
                            reply_markup=kb([back(parent), HOME if item["parent_id"] else None]))
 
 
+def protected() -> bool | None:
+    """المالك شغّل حماية الملفات: ما تتحول ولا تنحفظ من عند الطالب."""
+    return True if store.get("protect_files") else None
+
+
 def send_content(bot: Bot, chat_id: int, content):
     """يدز قطعة محتوى مثل ما خزنها المالك."""
-    text, file_id = content["text_data"], content["file_id"]
+    text, file_id, locked = content["text_data"], content["file_id"], protected()
     if text and not content["is_html"]:
         text = esc(text)
     kind = content["msg_type"]
     if kind == "text":
-        return bot.send_message(chat_id, text or "…")
+        return bot.send_message(chat_id, text or "…", protect_content=locked)
     if kind == "sticker":
-        return bot.send_sticker(chat_id, file_id)
+        return bot.send_sticker(chat_id, file_id, protect_content=locked)
     if kind == "video_note":
-        return bot.send_video_note(chat_id, file_id)
+        return bot.send_video_note(chat_id, file_id, protect_content=locked)
     send = {
         "photo": bot.send_photo, "video": bot.send_video, "document": bot.send_document, "voice": bot.send_voice,
         "audio": bot.send_audio, "animation": bot.send_animation,
     }[kind]
-    return send(chat_id, file_id, caption=text)
+    return send(chat_id, file_id, caption=text, protect_content=locked)

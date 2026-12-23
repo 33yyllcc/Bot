@@ -16,7 +16,7 @@ from bot.ui import HOME, btn, count, esc, kb, notify, short_name
 
 INVITER_POINTS = 10  # لصاحب الرابط عن كل طالب جديد
 NEWCOMER_POINTS = 5  # هدية البداية للي جاي من دعوة
-PAID_A_DAY = 30  # دعوات تنطي نقاط باليوم. اللي فوگها تنحسب بالعدد بس، حتى الحسابات الوهمية ما تصير طريق للنقاط
+PAID_A_DAY = 10  # دعوات تنطي نقاط باليوم. اللي فوگها تنحسب بالعدد بس، حتى الحسابات الوهمية ما تصير طريق للنقاط
 SHIELD_AT = (3, 10)  # درع ستريك هدية عند هالأعداد
 BADGES_AT = {1: "a49", 5: "a50", 20: "a51"}
 
@@ -66,7 +66,7 @@ async def remember(user, payload: str) -> None:
     if user["is_registered"] or user["invited_by"] or not payload:
         return
     host = await _host(payload)
-    if host and host != user["user_id"]:
+    if host and host != user["user_id"] and not await people.was_here(user["user_id"]):  # حذف حسابه ورجع: مو جديد
         await db.run("UPDATE users SET invited_by = ? WHERE user_id = ? AND invited_by IS NULL", host, user["user_id"])
 
 

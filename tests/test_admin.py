@@ -232,6 +232,7 @@ async def test_restore_refuses_junk(world, founder, junk):
 async def test_backup_file_reaches_the_owner(world, founder):
     calls = len(world.tg.calls)
     await founder.press("owner_backup")
+    await founder.tap("دزلي نسخة هسه")
     assert "SendDocument" in [type(call).__name__ for call in world.tg.calls[calls:]]
     assert not list(backup.folder().glob("bait-alsades-*"))
 

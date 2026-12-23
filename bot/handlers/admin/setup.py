@@ -66,7 +66,20 @@ async def menu(call: CallbackQuery) -> None:
         [btn(f"📢 القنوات ({channels})", "set_channels"), btn("🔒 كليشة الاشتراك", "text_sub")],
         btn("ℹ️ قسم «عن البوت»", "set_about_us"),
         [btn("📅 يوم الوزاري", "date_exam"), btn("🎓 يوم النتائج", "date_results")],
+        btn("🛡 حماية المحاضرات: شغّالة" if store.get("protect_files") else "🛡 حماية المحاضرات: طافية", "protect_menu"),
         back("owner_panel")))
+
+
+@router.callback_query(F.data.in_({"protect_menu", "protect_flip"}))
+async def protect(call: CallbackQuery) -> None:
+    if call.data == "protect_flip":
+        store.set(protect_files=None if store.get("protect_files") else True)
+    on = bool(store.get("protect_files"))
+    await show(call, "🛡 <b>حماية المحاضرات</b>\n\nمن تشتغل، الطالب يفتح المحاضرة ويقراها بالبوت، بس ما يگدر يوجهها "
+                     "لأحد ولا يحفظها بتلفونه، وتليگرام يمنع تصويرها بأكثر التلفونات. فاللي يريدها يدخل البوت.\n\n"
+                     "<i>تمشي على اللي ينرسل من هسه. واللي توصله قبل يبقى مثل ما هو.</i>\n\n"
+                     f"هسه: <b>{'✅ شغّالة' if on else '⚪ طافية'}</b>",
+               kb(btn("⏹ طفّيها" if on else "✅ شغّلها", "protect_flip"), back("settings_main")))
 
 
 # ---------------------------------------------------------------- الكليشات

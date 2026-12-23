@@ -4,7 +4,7 @@ import logging
 import traceback
 
 from aiogram import Router
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError
 from aiogram.types import ErrorEvent
 
 from bot.alerts import tell_founder
@@ -20,6 +20,9 @@ async def failed(event: ErrorEvent) -> bool:
     source = update.callback_query or update.message
     if isinstance(error, TelegramForbiddenError):
         return True  # المستخدم حظر البوت
+    if isinstance(error, (TelegramRetryAfter, TelegramNetworkError, TelegramServerError)):
+        log.warning("تليگرام ما لحگ على التحديث %s: %s", update.update_id, error)  # زحمة أو نت، مو خطأ بالبوت
+        return True  # ورسالة زيادة وقت الزحمة تزيدها
     log.error("خطأ بالتحديث %s", update.update_id, exc_info=error)
     if not source:
         return True

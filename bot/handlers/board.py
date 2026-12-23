@@ -1,5 +1,7 @@
 """لوحة الأوائل: الكل، هالأسبوع، والمجموعات. بس اللي موافق يبين، وبأول اسمين."""
 
+from bisect import bisect_right
+
 from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
@@ -33,7 +35,20 @@ UNITS = {"invites": "invite"}
 
 
 async def ranking(kind: str) -> list:
-    return await kept(f"board:{kind}", lambda: db.all(QUERIES[kind].replace(":since", f"'{clock.day(-6)}'"), TOP))
+    return await kept(f"board:{kind}", lambda: db.slow.all(_query(kind), TOP))
+
+
+def _query(kind: str) -> str:
+    return QUERIES[kind].replace(":since", f"'{clock.day(-6)}'")
+
+
+async def above(kind: str, total: int) -> int:
+    """كم واحد فوگ هالمجموع. أرقام الكل تنحسب مرة بالدقيقة، والمركز ينلگي منها مباشرة."""
+    async def totals() -> list[int]:
+        return sorted(row["total"] for row in await db.slow.all(f"SELECT total FROM ({_query(kind)})", -1))
+
+    everyone = await kept(f"places:{kind}", totals)
+    return len(everyone) - bisect_right(everyone, total)
 
 
 async def my_place(kind: str, user) -> str:
@@ -44,33 +59,20 @@ async def my_place(kind: str, user) -> str:
         total = await db.value(
             "SELECT SUM(u.total_points) FROM group_members m JOIN users u ON u.user_id = m.user_id WHERE m.group_id = ?",
             group["id"], default=0)
-        above = await db.value(
-            """SELECT COUNT(*) FROM (SELECT SUM(u.total_points) AS total FROM group_members m
-               JOIN users u ON u.user_id = m.user_id GROUP BY m.group_id) WHERE total > ?""", total)
-        return f"📌 مجموعتك: المركز <b>{above + 1}</b> ({count(total, 'point')})"
+        return f"📌 مجموعتك: المركز <b>{await above(kind, total) + 1}</b> ({count(total, 'point')})"
     if not user["show_in_leaderboard"]:
         return "🙈 إنت مخفي من اللوحة. تگدر تبين نفسك من الإعدادات."
     if kind == "invites":
         total = await invites.total(user["user_id"])
         if not total:
             return "🎁 بعدك ما دعيت أحد. رابطك ينتظرك 👇"
-        above = await db.value(
-            """SELECT COUNT(*) FROM (SELECT COUNT(*) AS total FROM users i JOIN users u ON u.user_id = i.invited_by
-               WHERE i.invite_paid = 1 AND u.show_in_leaderboard = 1 GROUP BY i.invited_by) WHERE total > ?""", total)
-        return f"📌 مركزك: <b>{above + 1}</b> ({count(total, 'invite')})"
+        return f"📌 مركزك: <b>{await above(kind, total) + 1}</b> ({count(total, 'invite')})"
     if kind == "week":
         total = await db.value("SELECT SUM(amount) FROM points_log WHERE user_id = ? AND day >= ?",
                                user["user_id"], clock.day(-6), default=0)
-        above = await db.value(
-            """SELECT COUNT(*) FROM (SELECT SUM(p.amount) AS total FROM points_log p JOIN users u ON u.user_id = p.user_id
-               WHERE p.day >= ? AND u.show_in_leaderboard = 1 GROUP BY p.user_id) WHERE total > ?""",
-            clock.day(-6), total)
     else:
         total = user["total_points"] or 0
-        above = await db.value(
-            """SELECT COUNT(*) FROM users WHERE is_registered = 1 AND show_in_leaderboard = 1 AND total_points > ?""",
-            total)
-    return f"📌 مركزك: <b>{above + 1}</b> ({count(total, 'point')})"
+    return f"📌 مركزك: <b>{await above(kind, total) + 1}</b> ({count(total, 'point')})"
 
 
 @router.callback_query(F.data.regexp(r"^leaderboard(_week|_groups|_invites)?$"))

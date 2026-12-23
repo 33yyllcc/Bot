@@ -27,10 +27,11 @@ async def panel(call: CallbackQuery, role) -> None:
         btn("📊 الأرقام", "owner_stats"),
         [btn("📢 إذاعة", "broad_msg"), btn(f"💰 تمويل ({funded})" if funded else "💰 تمويل", "promo_menu")],
         btn("➕ إضافة محتوى", "admin_panel"),
-        [btn("📚 السشنات", "rx_menu"), btn("👥 الكادر", "staff_menu")],
-        btn("⚙️ الإعدادات", "settings_main"),
-        [btn("💾 نسخة احتياطية", "owner_backup"), btn("📤 استرجاع", "owner_restore", RED)],
-        btn("🖥 السيرفر", "server_stats"),
+        [btn("🕵️ الطلاب", "stu_menu"), btn("👥 الكادر", "staff_menu")],
+        btn("📚 السشنات", "rx_menu"),
+        [btn("⚙️ الإعدادات", "settings_main"), btn("🖥 السيرفر", "server_stats")],
+        btn("💾 نسخة احتياطية", "owner_backup"),
+        btn("📤 استرجاع", "owner_restore", RED),
         [btn("⬇️ تحديث البوت", "owner_update") if role == FOUNDER else None,
          btn("🔄 إعادة تشغيل", "owner_restart", RED)], HOME))
 
@@ -53,21 +54,21 @@ async def update(call: CallbackQuery, bot: Bot) -> None:
 @router.callback_query(F.data == "owner_stats")
 async def stats(call: CallbackQuery) -> None:
     week = clock.day(-6)
-    people = await db.one(
+    people = await db.slow.one(
         """SELECT COUNT(*) AS everyone, SUM(is_registered = 1) AS registered, SUM(is_blocked = 1) AS blocked,
                SUM(last_active_date = ?) AS today, SUM(last_active_date >= ?) AS week,
                SUM(join_date >= ?) AS fresh FROM users""", clock.day(), week, week)
-    exams = await db.one(
+    exams = await db.slow.one(
         """SELECT COUNT(*) AS n, AVG(score * 100.0 / total_questions) AS average FROM scores_history
            WHERE finished = 1 AND total_questions > 0 AND attempt_date >= ?""", week)
-    top = await db.one(
+    top = await db.slow.one(
         """SELECT q.name, COUNT(*) AS n FROM scores_history h JOIN quizzes q ON q.id = h.target_id
            WHERE h.attempt_date >= ? GROUP BY q.id ORDER BY n DESC LIMIT 1""", week)
-    minutes = await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE session_date >= ?", week, default=0)
-    questions = await db.value("SELECT COUNT(*) FROM questions")
-    quizzes = await db.value("SELECT COUNT(*) FROM quizzes")
-    groups = await db.value("SELECT COUNT(*) FROM study_groups")
-    invited = await db.one(
+    minutes = await db.slow.value("SELECT SUM(minutes_studied) FROM study_history WHERE session_date >= ?", week, default=0)
+    questions = await db.slow.value("SELECT COUNT(*) FROM questions")
+    quizzes = await db.slow.value("SELECT COUNT(*) FROM quizzes")
+    groups = await db.slow.value("SELECT COUNT(*) FROM study_groups")
+    invited = await db.slow.one(
         """SELECT COUNT(*) AS everyone, SUM(join_date >= ?) AS week FROM users
            WHERE invited_by IS NOT NULL AND invite_paid = 1""", week)
     lines = [

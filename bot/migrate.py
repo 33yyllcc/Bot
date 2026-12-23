@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS about_bot_buttons (
 
 CREATE TABLE IF NOT EXISTS fsm (key TEXT PRIMARY KEY, state TEXT, data TEXT);
 CREATE TABLE IF NOT EXISTS paused_exams (user_id INTEGER PRIMARY KEY, quiz_id INTEGER, name TEXT, at INTEGER, data TEXT);
+CREATE TABLE IF NOT EXISTS left_marks (mark TEXT PRIMARY KEY, day TEXT);
 CREATE TABLE IF NOT EXISTS done_today (job TEXT PRIMARY KEY, day TEXT);
 CREATE TABLE IF NOT EXISTS points_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, amount INTEGER, reason TEXT, day TEXT);
@@ -154,6 +155,7 @@ NEW_COLUMNS = {
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
         "last_place": "TEXT", "invited_by": "INTEGER", "invite_paid": "INTEGER DEFAULT 0",
         "ref_code": "TEXT", "room_mute": "INTEGER DEFAULT 0", "day_goal": "INTEGER DEFAULT 0",
+        "banned": "INTEGER DEFAULT 0",
     },
     "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0", "goal": "INTEGER DEFAULT 0",
                       "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
@@ -181,7 +183,8 @@ CREATE INDEX IF NOT EXISTS idx_users_ref ON users(ref_code);
 CREATE INDEX IF NOT EXISTS idx_channel_joins_user ON channel_joins(user_id, joined);
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_daily_answers_user ON daily_answers_log(user_id);
-CREATE INDEX IF NOT EXISTS idx_daily_answers_q ON daily_answers_log(q_id);
+DROP INDEX IF EXISTS idx_daily_answers_q;
+CREATE INDEX IF NOT EXISTS idx_daily_results ON daily_answers_log(q_id, is_correct);
 CREATE INDEX IF NOT EXISTS idx_student_tasks_user ON student_tasks(user_id);
 CREATE INDEX IF NOT EXISTS idx_study_history_user ON study_history(user_id);
 CREATE INDEX IF NOT EXISTS idx_admin_content_type ON admin_dynamic_content(content_type);
@@ -211,6 +214,7 @@ CREATE INDEX IF NOT EXISTS idx_syllabus_units ON syllabus_units(plan_id, done, d
 CREATE INDEX IF NOT EXISTS idx_decks_user ON decks(user_id);
 CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, due);
 CREATE INDEX IF NOT EXISTS exams.idx_scores_user ON scores_history(user_id, target_id);
+CREATE INDEX IF NOT EXISTS exams.idx_scores_target ON scores_history(target_id, counted, finished, score, total_questions);
 CREATE INDEX IF NOT EXISTS exams.idx_questions_quiz ON questions(quiz_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_subject ON quizzes(subject_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_chapter ON quizzes(chapter_id);

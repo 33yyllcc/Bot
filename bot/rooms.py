@@ -168,7 +168,7 @@ async def join(room_id: int, user_id: int, name: str) -> str:
         if not room or room["phase"] in OVER:
             return "over"
         mine = await person(room_id, user_id)
-        if mine and mine["state"] == "kicked":
+        if (mine and mine["state"] == "kicked") or await db.value("SELECT banned FROM users WHERE user_id = ?", user_id):
             return "kicked"
         if mine and mine["state"] in ("in", "idle"):
             await seen(room_id, user_id)

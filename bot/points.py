@@ -4,11 +4,13 @@ from aiogram import Bot
 
 from bot import clock
 from bot.database import db
+from bot.kept import kept
 from bot.ui import HOME, btn, count, duration, kb, notify
 
 EXAM_POINT = 1  # لكل جواب صح بأول محاولة
 STUDY_MINUTES_PER_POINT = 15
 STUDY_POINTS_A_DAY = 16
+HARDEST_FOR = 600  # ثواني: أصعب امتحان ينحسب من كل محاولات الطلاب، فمو بكل مرة
 GOAL_POINTS = 5  # كمل هدف دراسة اليوم
 
 TITLES = [(0, "طالب سادس 🎒"), (100, "مشروع بطل 🦾"), (300, "قاهر الوزاري ⚔️"), (700, "أسطورة العراق 👑")]
@@ -229,9 +231,9 @@ async def _earned(user_id: int) -> set[str] | None:
     for badge, need in (("a31", 30), ("a32", 90), ("a33", 365)):
         give(badge, days >= need)
     if user["show_in_leaderboard"] and user["total_points"] > 0:
-        above = await db.value(
-            """SELECT COUNT(*) FROM users WHERE is_registered = 1 AND show_in_leaderboard = 1
-               AND total_points > ?""", user["total_points"])
+        above = await db.value(  # يكفينا نعرف أكو 10 فوگه لو لا، مو كلهم
+            """SELECT COUNT(*) FROM (SELECT 1 FROM users WHERE is_registered = 1 AND show_in_leaderboard = 1
+               AND total_points > ? LIMIT 10)""", user["total_points"])
         give("a17", above < 10)
         give("a18", above == 0)
     await _earned_in_exams(user_id, give)
@@ -258,10 +260,10 @@ async def _earned_in_exams(user_id: int, give) -> None:
     done = await db.value("SELECT COUNT(DISTINCT target_id) FROM scores_history WHERE user_id = ? AND finished = 1",
                           user_id)
     give("a30", left == 0 and done >= 3)
-    hardest = await db.value(
+    hardest = await kept("hardest", lambda: db.slow.value(
         """SELECT target_id FROM scores_history WHERE counted = 1 AND finished = 1 AND total_questions > 0
            GROUP BY target_id HAVING COUNT(*) >= 5
-           ORDER BY AVG(score * 1.0 / total_questions) LIMIT 1""")
+           ORDER BY AVG(score * 1.0 / total_questions) LIMIT 1"""), HARDEST_FOR)
     if hardest:
         give("a43", await db.value(
             """SELECT 1 FROM scores_history WHERE user_id = ? AND target_id = ? AND counted = 1 AND finished = 1
