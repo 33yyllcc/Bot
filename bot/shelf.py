@@ -33,10 +33,10 @@ async def folders(parent: int) -> list:
 async def path(folder_id: int) -> list:
     """من المادة لحد القسم."""
     return await db.all(
-        """WITH RECURSIVE up(id, parent_id, name, step) AS (
-               SELECT id, parent_id, name, 0 FROM shelves WHERE id = ?
-               UNION SELECT s.id, s.parent_id, s.name, up.step + 1 FROM shelves s JOIN up ON s.id = up.parent_id)
-           SELECT id, name FROM up ORDER BY step DESC""", folder_id)
+        """WITH RECURSIVE up(id, parent_id, name, teacher, step) AS (
+               SELECT id, parent_id, name, teacher, 0 FROM shelves WHERE id = ?
+               UNION SELECT s.id, s.parent_id, s.name, s.teacher, up.step + 1 FROM shelves s JOIN up ON s.id = up.parent_id)
+           SELECT id, name, teacher FROM up ORDER BY step DESC""", folder_id)
 
 
 async def path_text(folder_id: int) -> str:
@@ -52,6 +52,11 @@ async def folder_named(parent: int, name: str) -> int:
     name = clip(name, NAME_ROOM)
     found = next((row["id"] for row in await folders(parent) if row["name"] == name), None)
     return found or await add_folder(parent, name)
+
+
+async def set_teacher(folder_id: int, name: str | None) -> None:
+    """أستاذ المادة. None يمسح اسمه."""
+    await db.run("UPDATE exams.shelves SET teacher = ? WHERE id = ?", clip(name, NAME_ROOM) if name else None, folder_id)
 
 
 async def stocked() -> set[int]:

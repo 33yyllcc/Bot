@@ -23,6 +23,7 @@ class Shelf(StatesGroup):
     add = State()      # أسماء أقسام
     numbered = State()  # كم زر
     name = State()     # اسم جديد لقسم أو محاضرة
+    teacher = State()  # اسم أستاذ المادة
     select = State()   # تحديد أكثر من محاضرة
     fill = State()     # محتوى محاضرة موجودة
     put = State()      # ملفات اندزت قبل اختيار المكان
@@ -61,6 +62,9 @@ async def screen(event, folder_id: int, note: str = "") -> None:
     _, _, this = KINDS[min(depth - 1, 2)]
     lines = [note, ""] if note else []
     lines.append(f"📚 <b>{esc(' ← '.join(row['name'] for row in trail))}</b>")
+    teacher = trail[0]["teacher"]
+    if teacher:
+        lines.append(f"👨‍🏫 {esc(teacher)}")
     if books:
         full = sum(1 for one in books if one["n"])
         lines += ["", f"{count(len(books), 'lecture')}: {full} بيها محتوى، و{len(books) - full} فارغة"]
@@ -75,6 +79,7 @@ async def screen(event, folder_id: int, note: str = "") -> None:
         [btn("📤 دز ملفات وتصير محاضرات", f"sh_up_{folder_id}")],
         [btn("➖ امسح محاضرات", f"sh_sel_{folder_id}") if books else None,
          btn("↕️ الترتيب", f"sh_ord_{folder_id}") if len(books) + len(rows) > 1 else None],
+        btn(f"👨‍🏫 {'غيّر' if teacher else 'أضف'} اسم الأستاذ", f"sh_teacher_{folder_id}") if depth == 1 else None,
         [btn("✏️ الاسم", f"sh_name_{folder_id}"), btn(f"🗑 احذف {this}", f"sh_del_{folder_id}", RED)],
         back(f"sh_{trail[-2]['id'] if depth > 1 else 0}")))
 
@@ -186,6 +191,38 @@ async def got_name(message: Message, state: FSMContext) -> None:
     await state.clear()
     await shelf.rename(data["kind"], data["id"], message.text)
     await (screen if data["kind"] == "f" else lecture_screen)(message, data["id"])
+
+
+@router.callback_query(F.data.regexp(r"^sh_teacher_\d+$"))
+async def ask_teacher(call: CallbackQuery, state: FSMContext) -> None:
+    folder_id = int(call.data[11:])
+    row = await shelf.folder(folder_id)
+    if not row:
+        await root(call)
+        return
+    now = f"الحالي: <b>{esc(row['teacher'])}</b>\n\n" if row["teacher"] else ""
+    await state.set_data({"folder": folder_id})
+    await ask(call, state, Shelf.teacher,
+              f"👨‍🏫 <b>منو أستاذ {esc(row['name'])}؟</b>\n\n{now}"
+              "اكتب الاسم مثل ما تريده يطلع للطالب فوگ الفصول، مثل: الأستاذ علي حسين.", f"sh_{folder_id}",
+              btn("🗑 امسح الاسم", f"sh_noteacher_{folder_id}", RED) if row["teacher"] else None)
+
+
+@router.message(Shelf.teacher, F.text)
+async def got_teacher(message: Message, state: FSMContext) -> None:
+    folder_id = (await state.get_data())["folder"]
+    if not message.text.strip():
+        return
+    await state.clear()
+    await shelf.set_teacher(folder_id, message.text)
+    await screen(message, folder_id, "✅ انحفظ اسم الأستاذ")
+
+
+@router.callback_query(F.data.regexp(r"^sh_noteacher_\d+$"))
+async def drop_teacher(call: CallbackQuery) -> None:
+    folder_id = int(call.data[13:])
+    await shelf.set_teacher(folder_id, None)
+    await screen(call, folder_id, "🗑 انمسح اسم الأستاذ")
 
 
 @router.callback_query(F.data.regexp(r"^sh_del_\d+$"))

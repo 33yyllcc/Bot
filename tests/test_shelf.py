@@ -131,6 +131,31 @@ async def test_order_and_names(world, admin, ali):
     assert "الكيمياء ← الثرموداينمك" in ali.screen and "🕓 مقدمة <1>" in [b.text for b in ali.buttons()]
 
 
+async def test_teacher_of_a_subject(world, admin, ali):
+    await chemistry(admin)
+    assert not any("الأستاذ" in b.text for b in admin.buttons())  # للمادة بس، مو للفصل
+    await admin.press("sh_1")
+    await admin.tap("أضف اسم الأستاذ")
+    await admin.say("الأستاذ علي <حسين>")
+    assert "انحفظ" in admin.screen and "👨‍🏫 الأستاذ علي &lt;حسين&gt;" in admin.screen
+    await ali.press("lp_1")
+    assert "📘 الكيمياء\n👨‍🏫 <b>الأستاذ علي &lt;حسين&gt;</b>" in ali.screen
+    await ali.tap("الفصل الأول")
+    assert "الأستاذ علي" in ali.screen
+    await admin.tap("غيّر اسم الأستاذ")
+    assert "الحالي" in admin.screen
+    await admin.say("ست زينب")
+    await ali.press("lp_1")
+    assert "ست زينب" in ali.screen and "علي" not in ali.screen
+    await admin.tap("غيّر اسم الأستاذ")
+    await admin.tap("امسح الاسم")
+    await ali.press("lp_1")
+    assert "👨‍🏫" not in admin.screen and "👨‍🏫" not in ali.screen
+    await admin.press("sh_teacher_99")
+    await ali.press("sh_teacher_1")
+    assert "منو أستاذ" not in ali.everything()
+
+
 async def test_fill_one_after_another(world, admin, ali):
     await chemistry(admin)
     await admin.tap("المحاضرة 1")

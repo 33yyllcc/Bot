@@ -31,10 +31,11 @@ def listing(items: list[tuple[str, str, str]]) -> tuple[list[str], list]:
     return lines, [btn(f"{n}. {name}", to) for n, (_, name, to) in enumerate(items, 1)]
 
 
-def written(title: str, where: str, lines: list[str], hint: str) -> str:
+def written(title: str, where: str, lines: list[str], hint: str, teacher: str | None = None) -> str:
     """العنوان والمكان، والأسماء إذا طويلة، وشنو يسوي."""
     body = [*lines, "", "اضغط رقم اللي تريده 👇"] if lines else [hint]
-    return "\n".join([title, *([f"📘 {esc(where)}"] if where else []), "", *body])
+    return "\n".join([title, *([f"📘 {esc(where)}"] if where else []),
+                      *([f"👨‍🏫 <b>{esc(teacher)}</b>"] if teacher else []), "", *body])
 
 
 # ---------------------------------------------------------------- الامتحانات
@@ -122,7 +123,7 @@ async def lecture_room(event, user, folder_id: int) -> None:
            for row in await shelf.lectures(folder_id)]
     lines, cells = listing(items + own)
     hint = "اضغط على المحاضرة وتوصلك 👇" if own else "اختار 👇" if items else "بعده فارغ."
-    await show(event, written(LECTURES, " ← ".join(row["name"] for row in trail), lines, hint),
+    await show(event, written(LECTURES, " ← ".join(row["name"] for row in trail), lines, hint, trail[0]["teacher"]),
                kb(*cells, [back(f"lp_{trail[-2]['id']}" if len(trail) > 1 else "lectures_menu"), HOME]))
 
 

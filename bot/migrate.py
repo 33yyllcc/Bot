@@ -175,6 +175,7 @@ NEW_COLUMNS = {
     "exams.daily_challenge": {"why": "TEXT", "photo": "TEXT"},
     "exams.buttons": {"url": "TEXT"},
     "exams.lectures": {"shelf_id": "INTEGER", "sort": "INTEGER"},
+    "exams.shelves": {"teacher": "TEXT"},
     "exams.contents": {"is_html": "INTEGER DEFAULT 0"},
 }
 
