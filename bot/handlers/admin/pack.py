@@ -32,8 +32,8 @@ async def got_file(message: Message, state: FSMContext, bot: Bot) -> None:
     await react(message, OK)
     await state.set_state(Pack.confirm)
     await state.set_data({"file": message.document.file_id, "size": message.document.file_size or 0})
-    await message.reply(f"📦 <b>ملف أسئلة جاهز</b>\n\n{esc(packs.describe(pack))}\n\n"
-                        "<i>الموجود بنفس الاسم يتكمل عليه، والامتحان الموجود ما يتكرر.</i>",
+    await message.reply(f"📦 <b>ملف جاهز</b>\n\n{esc(packs.describe(pack))}\n\n"
+                        "<i>الموجود بنفس الاسم يتكمل عليه، وما يتكرر شي.</i>",
                         reply_markup=kb([back("admin_panel", "✖️ لا"), btn("✅ أضفها للبوت", "pack_go")]))
 
 
@@ -46,10 +46,19 @@ async def add(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     except packs.BadPack as error:
         await show(call, f"⚠️ {esc(error)}", kb(back("admin_panel")))
         return
-    lines = ["🎉 <b>انضاف الملف!</b>", "",
-             f"✍️ {count(report['exams'], 'exam')}   ❓ {count(report['questions'], 'question')}"]
+    lines = ["🎉 <b>انضاف الملف!</b>", ""]
+    if report["exams"]:
+        lines.append(f"✍️ {count(report['exams'], 'exam')}   ❓ {count(report['questions'], 'question')}")
+    if report["lectures"]:
+        lines.append(f"📚 {count(report['lectures'], 'lecture')}، بعدها فارغة")
+    if not report["exams"] and not report["lectures"]:
+        lines.append("كلشي بي موجود من قبل.")
     if report["skipped"]:
         lines.append(f"⏭ {count(report['skipped'], 'exam')} موجودة من قبل، ما تكررت.")
-    lines += ["", "الطلاب يشوفونها من هسه بـ ✍️ الامتحانات."]
+    if report["exams"]:
+        lines += ["", "الطلاب يشوفونها من هسه بـ ✍️ الامتحانات."]
+    if report["lectures"]:
+        lines += ["", "حتى تعبيها: 🗂 شوفها وعدّل ← الفصل ← المحاضرة ← 📥 حط المحتوى.",
+                  "وبعد كل ملف، زر «⏭ التالية» ياخذك للي وراها."]
     await show(call, "\n".join(lines), kb(btn("🗂 شوفها وعدّل", f"mg_{report['code']}"),
                                           back("admin_panel", "🛠 لوحة الإدارة")))

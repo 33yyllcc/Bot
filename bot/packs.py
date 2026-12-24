@@ -3,6 +3,7 @@
 الشكل (docs/PACK.md بي الشرح الكامل):
 {"format": "bait-pack-1", "subject": "الفيزياء", "exams": [...],
  "chapters": [{"name": "الفصل الأول", "exams": [...], "topics": [{"name": "المتسعات", "exams": [...]}]}]}
+وأي مكان يگدر يكون بي "lectures": ["المحاضرة 1", …]: أزرار محاضرات فارغة، والكادر يعبيها من البوت.
 والامتحان: {"name": "امتحان الفصل الأول (1)", "questions": [{"q": "…", "options": ["…", "…"], "answer": 0, "why": "…"}]}
 
 للفحص قبل الإرسال:  python -m bot.packs الملف.json
@@ -18,6 +19,7 @@ from bot.ui import clip, count
 FORMAT = "bait-pack-1"
 FILE_ROOM = 5 * 1024 * 1024
 NAME_ROOM = 60
+LECTURES = 60  # أكثر عدد محاضرات بمكان واحد (تليگرام: 100 زر بالرسالة)
 SHOWN = 12  # أكثر عدد أخطاء ينعرض
 
 
@@ -69,6 +71,15 @@ def _exams(raw, where: str, errors: list[str]) -> list[dict]:
     return exams
 
 
+def _lectures(raw, where: str, errors: list[str]) -> list[str]:
+    names = [clip(_text(name), NAME_ROOM) for name in raw] if isinstance(raw, list) else []
+    if raw is not None and (not isinstance(raw, list) or not all(names) or len(set(names)) != len(names)):
+        errors.append(f"{where}: lectures لازم قائمة أسماء، بدون فارغ ولا مكرر")
+    if len(names) > LECTURES:
+        errors.append(f"{where}: أكثر من {LECTURES} محاضرة")
+    return names
+
+
 def _places(raw, where: str, word: str, errors: list[str], inner: bool) -> list[dict]:
     places, seen = [], set()
     for number, place in enumerate(raw if isinstance(raw, list) else [], 1):
@@ -78,7 +89,8 @@ def _places(raw, where: str, word: str, errors: list[str], inner: bool) -> list[
             errors.append(f"{spot}: {'الاسم مكرر' if name else 'بدون اسم'}")
             continue
         seen.add(name)
-        item = {"name": name, "exams": _exams(place.get("exams"), spot, errors)}
+        item = {"name": name, "exams": _exams(place.get("exams"), spot, errors),
+                "lectures": _lectures(place.get("lectures"), spot, errors)}
         if inner:
             item["topics"] = _places(place.get("topics"), f"{spot} ← ", "الموضوع", errors, inner=False)
         places.append(item)
@@ -93,9 +105,10 @@ def check(data) -> dict:
     if not subject:
         raise BadPack("الملف ما بي اسم المادة (subject).")
     pack = {"subject": subject, "exams": _exams(data.get("exams"), "المادة", errors),
+            "lectures": _lectures(data.get("lectures"), "المادة", errors),
             "chapters": _places(data.get("chapters"), "", "الفصل", errors, inner=True)}
-    if not errors and not summary(pack)["exams"]:
-        errors.append("الملف ما بي ولا امتحان")
+    if not errors and not summary(pack)["exams"] and not summary(pack)["lectures"]:
+        errors.append("الملف ما بي ولا امتحان ولا محاضرة")
     if errors:
         more = f"\n… و{len(errors) - SHOWN} غيرها" if len(errors) > SHOWN else ""
         raise BadPack("الملف بي أخطاء، وما انضاف منه شي:\n• " + "\n• ".join(errors[:SHOWN]) + more)
@@ -111,29 +124,36 @@ def read(raw: bytes) -> dict:
         raise BadPack("الملف مو json سليم.") from error
 
 
-def _all_exams(pack: dict):
-    yield from pack["exams"]
+def _all(pack: dict, kind: str):
+    yield from pack[kind]
     for chapter in pack["chapters"]:
-        yield from chapter["exams"]
+        yield from chapter[kind]
         for topic in chapter["topics"]:
-            yield from topic["exams"]
+            yield from topic[kind]
 
 
 def summary(pack: dict) -> dict:
-    exams = list(_all_exams(pack))
+    exams = list(_all(pack, "exams"))
     return {"chapters": len(pack["chapters"]), "topics": sum(len(chapter["topics"]) for chapter in pack["chapters"]),
-            "exams": len(exams), "questions": sum(len(exam["questions"]) for exam in exams)}
+            "lectures": sum(1 for _ in _all(pack, "lectures")), "exams": len(exams),
+            "questions": sum(len(exam["questions"]) for exam in exams)}
 
 
 def describe(pack: dict) -> str:
     """وصف قصير للملف، بدون تنسيق: للمعاينة بالبوت ولشاشة الفحص."""
     total = summary(pack)
     lines = [f"📘 المادة: {pack['subject']}",
-             f"📑 الفصول: {total['chapters']}   📌 المواضيع: {total['topics']}",
-             f"✍️ الامتحانات: {total['exams']}   ❓ {count(total['questions'], 'question')}"]
+             f"📑 الفصول: {total['chapters']}   📌 المواضيع: {total['topics']}"]
+    if total["exams"]:
+        lines.append(f"✍️ الامتحانات: {total['exams']}   ❓ {count(total['questions'], 'question')}")
+    if total["lectures"]:
+        lines.append(f"📚 المحاضرات: {total['lectures']} (أزرار فارغة، تعبيها من البوت)")
     for chapter in pack["chapters"][:15]:
-        inside = sum(len(topic["exams"]) for topic in chapter["topics"]) + len(chapter["exams"])
-        lines.append(f"• {chapter['name']}: {count(len(chapter['topics']), 'topic')}، {count(inside, 'exam')}")
+        inside = {kind: sum(len(topic[kind]) for topic in chapter["topics"]) + len(chapter[kind])
+                  for kind in ("exams", "lectures")}
+        parts = [count(number, word) for number, word in (
+            (len(chapter["topics"]), "topic"), (inside["exams"], "exam"), (inside["lectures"], "lecture")) if number]
+        lines.append(f"• {chapter['name']}: {'، '.join(parts) or 'فارغ'}")
     return "\n".join(lines)
 
 
@@ -142,15 +162,20 @@ async def load(pack: dict) -> dict:
     from bot import library  # هنا حتى الفحص من السيرفر (python -m bot.packs) ما يحتاج إعدادات البوت
     from bot.database import db
 
-    report = {"code": "", "exams": 0, "questions": 0, "skipped": 0}
+    report = {"code": "", "exams": 0, "questions": 0, "lectures": 0, "skipped": 0}
 
     async def spot(parent: str, name: str) -> str:
         found = next((row["code"] for row in await library.children(parent) if row["name"] == name), None)
         return found or await library.add_child(parent, name)
 
-    async def add(code: str, exams: list[dict]) -> None:
+    async def add(code: str, item: dict) -> None:
+        titles = {row["title"] for row in await library.lectures(code)}
+        for title in item["lectures"]:
+            if title not in titles:
+                await library.add_lecture(code, title)
+                report["lectures"] += 1
         taken = {row["name"] for row in await library.quizzes(code)}
-        for exam in exams:
+        for exam in item["exams"]:
             if exam["name"] in taken:
                 report["skipped"] += 1
                 continue
@@ -162,12 +187,12 @@ async def load(pack: dict) -> dict:
 
     async with db.tx():
         report["code"] = subject = await spot("", pack["subject"])
-        await add(subject, pack["exams"])
+        await add(subject, pack)
         for chapter in pack["chapters"]:
             code = await spot(subject, chapter["name"])
-            await add(code, chapter["exams"])
+            await add(code, chapter)
             for topic in chapter["topics"]:
-                await add(await spot(code, topic["name"]), topic["exams"])
+                await add(await spot(code, topic["name"]), topic)
     return report
 
 

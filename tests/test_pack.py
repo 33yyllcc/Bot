@@ -169,7 +169,8 @@ def test_the_file_can_be_checked_without_the_bot(tmp_path):
     assert fine.returncode == 0 and "الملف سليم" in fine.stdout and "16 سؤال" in fine.stdout
     broken = subprocess.run([*run, bad], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
     assert broken.returncode == 1 and "ولا امتحان" in broken.stderr
-    assert packs.summary(packs.check(book())) == {"chapters": 2, "topics": 2, "exams": 8, "questions": 16}
+    assert packs.summary(packs.check(book())) == {
+        "chapters": 2, "topics": 2, "lectures": 0, "exams": 8, "questions": 16}
 
 
 def test_the_example_in_the_docs_has_the_right_shape():
@@ -180,3 +181,60 @@ def test_the_example_in_the_docs_has_the_right_shape():
     example["chapters"][0]["exams"].pop()
     example["chapters"][0]["topics"] = []
     assert packs.summary(packs.check(example))["questions"] == 1
+
+
+def shelf(**more) -> dict:
+    return {"format": "bait-pack-1", "subject": "الكيمياء", "chapters": [
+        {"name": "الفصل الأول", "lectures": [f"المحاضرة {n}" for n in range(1, 4)]} | more]}
+
+
+async def test_empty_lectures_are_buttons_to_fill_later(world, admin, ali):
+    await send(world, admin, shelf())
+    assert "المحاضرات: 3" in admin.screen and "الامتحانات" not in admin.screen
+    await admin.tap("أضفها للبوت")
+    assert "3 محاضرات، بعدها فارغة" in admin.screen
+    await ali.press("exams_menu")
+    assert "ما نزلت امتحانات" in ali.screen
+    await ali.press("lectures_menu")
+    await ali.tap("الكيمياء")
+    await ali.tap("الفصل الأول")
+    assert [b.text for b in ali.buttons()][:3] == ["🕓 المحاضرة 1", "🕓 المحاضرة 2", "🕓 المحاضرة 3"]
+    await ali.tap("المحاضرة 1")
+    assert "بعدها ما نزلت" in ali.alerts[-1]
+    assert not await db.value("SELECT COUNT(*) FROM counters WHERE key LIKE 'lecture:%'")
+    # الكادر يعبيها وحدة ورا وحدة
+    await admin.tap("شوفها وعدّل")
+    await admin.tap("الفصل الأول")
+    await admin.tap("المحاضرة 1")
+    assert "بعدها فارغة" in admin.screen
+    await admin.tap("حط المحتوى")
+    await admin.send("document", "PDF1", name="a.pdf")
+    await admin.send("video", "VID1")
+    await world.settle()
+    assert "المحاضرة 1" in admin.screen and "📄 🎬" in admin.screen
+    await admin.tap("شيل آخر ملف")
+    assert "🎬" not in admin.screen
+    await admin.tap("التالية: المحاضرة 2")
+    await admin.send("document", "PDF2", name="b.pdf")
+    await world.settle()
+    await admin.tap("خلصت")
+    assert [tuple(row) for row in await db.all("SELECT lecture_id, file_id FROM lecture_files ORDER BY id")] == [
+        (1, "PDF1"), (2, "PDF2")]
+    await ali.press("lp_c1")
+    assert [b.text for b in ali.buttons()][:3] == ["📄 المحاضرة 1", "📄 المحاضرة 2", "🕓 المحاضرة 3"]
+    await ali.tap("المحاضرة 2")
+    assert "👆 <b>المحاضرة 2</b>" in ali.screen
+    # إعادة الملف ما تكرر ولا تمسح المحتوى، والتفريغ يخلي الزر
+    await send(world, admin, shelf())
+    await admin.tap("أضفها للبوت")
+    assert "موجود من قبل" in admin.screen and await total("lectures") == 3 and await total("lecture_files") == 2
+    await admin.press("lm_1")
+    await admin.tap("فرّغها")
+    await admin.tap("إي، فرّغها")
+    assert "بعدها فارغة" in admin.screen and await total("lectures") == 3 and await total("lecture_files") == 1
+
+
+@pytest.mark.parametrize("bad", [5, ["أ", "أ"], ["أ", " "], [f"م {n}" for n in range(61)]])
+async def test_a_broken_lecture_list_adds_nothing(world, admin, bad):
+    await send(world, admin, shelf(lectures=bad))
+    assert "⚠️" in admin.screen and "الفصل 1" in admin.screen and await total("subjects") == 0

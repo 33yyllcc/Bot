@@ -123,10 +123,14 @@ async def open_lecture(call: CallbackQuery, bot: Bot, user) -> None:
     if not row:
         await toast(call, "هالمحاضرة انحذفت", alert=True)
         return
+    files = await library.lecture_files(row["id"])
+    if not files:
+        await toast(call, "🕓 هالمحاضرة بعدها ما نزلت. ارجعلها قريب.", alert=True)
+        return
     await toast(call, "📚 توصلك هسه")
     code, user_id = library.home_of(row), user["user_id"]
     async with ChatActionSender.upload_document(bot=bot, chat_id=user_id):
-        await send_files(bot, user_id, await library.lecture_files(row["id"]))
+        await send_files(bot, user_id, files)
     await points.bump(user_id, f"lecture:{row['id']}", "")
     exams = [btn("✍️ اختبر نفسك", f"pl_{code}")] if any(quiz["n"] for quiz in await library.quizzes(code)) else []
     await bot.send_message(user_id, f"👆 <b>{esc(row['title'])}</b>", reply_markup=kb(

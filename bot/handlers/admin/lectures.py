@@ -16,6 +16,7 @@ class AddLecture(StatesGroup):
     open = State()
     name = State()
     rename = State()
+    fill = State()
 
 
 async def collect(event, state: FSMContext, bot: Bot, user_id: int, code: str, items: list[dict] | None = None) -> None:
@@ -143,8 +144,9 @@ async def screen(event, lecture_id: int) -> None:
         return
     files = await library.lecture_files(lecture_id)
     kinds = " ".join(library.ICONS.get(file["msg_type"], "📎") for file in files[:20])
-    await show(event, f"📚 <b>{esc(row['title'])}</b>\n\n{kinds}", kb(
-        btn("👀 شوفها مثل الطالب", f"lec_{lecture_id}"),
+    await show(event, f"📚 <b>{esc(row['title'])}</b>\n\n{kinds or '🕓 بعدها فارغة. اضغط «حط المحتوى» ودز ملفها.'}", kb(
+        btn("➕ ضيف ملف" if files else "📥 حط المحتوى", f"lm_fill_{lecture_id}"),
+        [btn("👀 شوفها مثل الطالب", f"lec_{lecture_id}"), btn("🧹 فرّغها", f"lm_empty_{lecture_id}", RED)] if files else None,
         [btn("✏️ الاسم", f"lm_name_{lecture_id}"), btn("🗑 احذفها", f"lm_del_{lecture_id}", RED)],
         back(f"mg_{library.home_of(row)}")))
 
@@ -183,3 +185,75 @@ async def delete(call: CallbackQuery) -> None:
         await library.drop_lecture(row["id"])
     await toast(call, "🗑 انحذفت")
     await show(call, "✅ انحذفت المحاضرة.", kb(back(f"mg_{library.home_of(row)}" if row else "manage_content")))
+
+
+# ---------------------------------------------------------------- محتوى محاضرة موجودة
+
+@router.callback_query(F.data.regexp(r"^lm_fill_\d+$"))
+async def fill(call: CallbackQuery, state: FSMContext) -> None:
+    row = await library.lecture(int(call.data[8:]))
+    if not row:
+        await screen(call, 0)
+        return
+    await state.set_state(AddLecture.fill)
+    await state.set_data({"lecture": row["id"]})
+    spot = await library.place(library.home_of(row))
+    await show(call, f"📥 <b>دز محتوى «{esc(row['title'])}»</b>\n📍 {esc(spot.path)}\n\n"
+                     "ملف PDF، فيديو، صوت، صور، أو رابط. كل اللي تدزه يدخل بهالمحاضرة.",
+               kb(back(f"lm_{row['id']}", "✖️ إلغاء")))
+
+
+@router.message(AddLecture.fill)
+async def got_content(message: Message, state: FSMContext, bot: Bot, user) -> None:
+    item = pack(message)
+    if not item or item["kind"] == "poll":
+        await message.reply("⚠️ هذا مو محاضرة. دز ملف، فيديو، صوت، صورة، أو رابط.")
+        return
+    lecture_id = (await state.get_data())["lecture"]
+    if not await library.lecture(lecture_id):
+        await state.clear()
+        await screen(message, lecture_id)
+        return
+    await library.add_file(lecture_id, item["kind"], item["file"], item["html"])
+    board.later(user["user_id"], lambda: filled(bot, user["user_id"], state))
+
+
+async def filled(bot: Bot, user_id: int, state: FSMContext) -> None:
+    """شنو صار بالمحاضرة، والزر اللي ياخذه للفارغة اللي بعدها."""
+    if await state.get_state() != AddLecture.fill.state:
+        return
+    row = await library.lecture((await state.get_data())["lecture"])
+    if not row:
+        return
+    files, after = await library.lecture_files(row["id"]), await library.next_waiting(row)
+    kinds = " ".join(library.ICONS.get(file["msg_type"], "📎") for file in files[:20])
+    await board.put(bot, user_id, f"✅ <b>{esc(row['title'])}</b>\n{kinds or library.WAITING + ' فارغة'}\n\n"
+                                  "دز ملف ثاني لنفس المحاضرة، أو كمّل 👇", kb(
+        btn(f"⏭ التالية: {after['title']}", f"lm_fill_{after['id']}") if after else None,
+        [btn("🗑 شيل آخر ملف", "lc_unfile", RED) if files else None, btn("✅ خلصت", f"mg_{library.home_of(row)}")]))
+
+
+@router.callback_query(AddLecture.fill, F.data == "lc_unfile", flags={"keep": True})
+async def unfile(call: CallbackQuery, state: FSMContext, bot: Bot, user) -> None:
+    await library.drop_files((await state.get_data())["lecture"], last_only=True)
+    await toast(call, "🗑 انشال")
+    await filled(bot, user["user_id"], state)
+
+
+@router.callback_query(F.data.regexp(r"^lm_empty_\d+$"))
+async def empty_check(call: CallbackQuery) -> None:
+    lecture_id = int(call.data[9:])
+    row = await library.lecture(lecture_id)
+    if not row:
+        await screen(call, lecture_id)
+        return
+    await show(call, f"🧹 <b>تفرّغ «{esc(row['title'])}»؟</b>\n\nتنحذف ملفاتها، وزرها يبقى بمكانه.",
+               kb([back(f"lm_{lecture_id}", "⬅️ لا"), btn("إي، فرّغها", f"lm_blank_{lecture_id}", RED)]))
+
+
+@router.callback_query(F.data.regexp(r"^lm_blank_\d+$"))
+async def empty(call: CallbackQuery) -> None:
+    lecture_id = int(call.data[9:])
+    await library.drop_files(lecture_id)
+    await toast(call, "🧹 تفرّغت")
+    await screen(call, lecture_id)

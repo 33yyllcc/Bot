@@ -61,13 +61,15 @@ async def children(code: str) -> list:
 
 
 async def filled(kind: str | None = None) -> set[str]:
-    """الأماكن اللي بيها شي للطالب: امتحانات (quizzes)، محاضرات (lectures)، أو أي واحد منهن. الفارغ ما ينعرض."""
+    """الأماكن اللي بيها شي للطالب: امتحانات (quizzes)، محاضرات (lectures)، أو أي واحد منهن. الفارغ ما ينعرض.
+
+    المحاضرة تنحسب حتى لو بعدها بدون ملفات: زرها يبين والمحتوى يجي بعدين.
+    """
     assert kind in (None, "quizzes", "lectures")
     parts = {
         "quizzes": """SELECT subject_id, chapter_id, topic_id FROM quizzes q
                       WHERE EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)""",
-        "lectures": """SELECT subject_id, chapter_id, topic_id FROM lectures l
-                       WHERE EXISTS (SELECT 1 FROM lecture_files WHERE lecture_id = l.id)""",
+        "lectures": "SELECT subject_id, chapter_id, topic_id FROM lectures",
     }
     items = " UNION ALL ".join(parts[key] for key in ([kind] if kind else parts))
     rows = await db.all(
@@ -204,14 +206,22 @@ async def add_daily(item: dict, points: int) -> int:
 
 ICONS = {"document": "📄", "video": "🎬", "audio": "🎧", "voice": "🎙", "photo": "🖼", "animation": "🎞",
          "video_note": "🎬", "text": "🔗"}
+WAITING = "🕓"  # محاضرة زرها موجود ومحتواها بعده ما نزل
 
 
 async def lectures(code: str) -> list:
     rows = await db.all(
         f"""SELECT l.id, l.title, COUNT(f.id) AS n, MIN(f.msg_type) AS kind FROM lectures l
-            JOIN lecture_files f ON f.lecture_id = l.id WHERE l.{LEVELS[code[0]][1]} = ? GROUP BY l.id ORDER BY l.id""",
+            LEFT JOIN lecture_files f ON f.lecture_id = l.id WHERE l.{LEVELS[code[0]][1]} = ? GROUP BY l.id ORDER BY l.id""",
         int(code[1:]))
-    return [{"id": row["id"], "title": row["title"], "n": row["n"], "icon": ICONS.get(row["kind"], "📚")} for row in rows]
+    return [{"id": row["id"], "title": row["title"], "n": row["n"],
+             "icon": ICONS.get(row["kind"], "📚") if row["n"] else WAITING} for row in rows]
+
+
+async def next_waiting(row) -> dict | None:
+    """المحاضرة الفارغة اللي بعد هاي بنفس المكان، وإذا ماكو بعدها فأول فارغة."""
+    empty = [one for one in await lectures(home_of(row)) if not one["n"] and one["id"] != row["id"]]
+    return next((one for one in empty if one["id"] > row["id"]), empty[0] if empty else None)
 
 
 async def lecture(lecture_id: int):
@@ -230,6 +240,12 @@ async def add_lecture(code: str, title: str) -> int:
 async def add_file(lecture_id: int, kind: str, file_id: str | None, text: str | None) -> None:
     await db.run("INSERT INTO exams.lecture_files (lecture_id, msg_type, file_id, text_data) VALUES (?, ?, ?, ?)",
                  lecture_id, kind, file_id, text)
+
+
+async def drop_files(lecture_id: int, last_only: bool = False) -> None:
+    """يفرّغ المحاضرة، أو يشيل آخر ملف بس. المحاضرة نفسها تبقى."""
+    where = "id = (SELECT MAX(id) FROM exams.lecture_files WHERE lecture_id = ?)" if last_only else "lecture_id = ?"
+    await db.run(f"DELETE FROM exams.lecture_files WHERE {where}", lecture_id)
 
 
 async def merge_lectures(ids: list[int]) -> None:
