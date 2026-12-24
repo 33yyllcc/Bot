@@ -58,7 +58,9 @@ async def add(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     if report["exams"]:
         lines += ["", "الطلاب يشوفونها من هسه بـ ✍️ الامتحانات."]
     if report["lectures"]:
-        lines += ["", "حتى تعبيها: 🗂 شوفها وعدّل ← الفصل ← المحاضرة ← 📥 حط المحتوى.",
+        lines += ["", "حتى تعبيها: 📚 المحاضرات ← الفصل ← المحاضرة ← 📥 حط المحتوى.",
                   "وبعد كل ملف، زر «⏭ التالية» ياخذك للي وراها."]
-    await show(call, "\n".join(lines), kb(btn("🗂 شوفها وعدّل", f"mg_{report['code']}"),
-                                          back("admin_panel", "🛠 لوحة الإدارة")))
+    await show(call, "\n".join(lines), kb(
+        btn("✍️ شوف الامتحانات وعدّل", f"mg_{report['code']}") if report["code"] else None,
+        btn("📚 شوف المحاضرات وعبّيها", f"sh_{report['shelf']}") if report["shelf"] else None,
+        back("admin_panel", "🛠 لوحة الإدارة")))

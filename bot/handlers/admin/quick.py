@@ -6,7 +6,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot.handlers.admin import daily, where
+from bot.handlers.admin import daily, lectures, where
 from bot.handlers.admin.intake import board, can_read, pack
 from bot.ui import btn, clip, count, esc, kb, show
 
@@ -73,5 +73,7 @@ async def chosen(call: CallbackQuery, state: FSMContext, bot: Bot, user) -> None
         await state.set_state(daily.Daily.question)
         await state.set_data({"item": None})
         await daily.take(bot, user["user_id"], state, items[0])
+    elif call.data == "qk_lec":
+        await lectures.put(call, state, user["user_id"], items)
     else:
-        await where.start(call, state, user["user_id"], call.data[3:], items)
+        await where.start(call, state, user["user_id"], items)

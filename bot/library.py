@@ -1,4 +1,4 @@
-"""مكتبة المواد: مادة ← فصل ← (موضوع)، وبكل مكان محاضرات وامتحانات.
+"""مواد الامتحانات: مادة ← فصل ← (موضوع)، وبكل مكان امتحانات. المحاضرات إلها رفها (bot/shelf.py).
 
 المكان ينكتب برمز قصير: s3 = المادة 3، c12 = الفصل 12، t5 = الموضوع 5.
 """
@@ -42,7 +42,7 @@ async def place(code: str | None) -> Place | None:
 
 
 def home_of(row) -> str:
-    """مكان امتحان أو محاضرة."""
+    """مكان الامتحان."""
     if row["topic_id"]:
         return f"t{row['topic_id']}"
     return f"c{row['chapter_id']}" if row["chapter_id"] else f"s{row['subject_id']}"
@@ -60,20 +60,11 @@ async def children(code: str) -> list:
     return []
 
 
-async def filled(kind: str | None = None) -> set[str]:
-    """الأماكن اللي بيها شي للطالب: امتحانات (quizzes)، محاضرات (lectures)، أو أي واحد منهن. الفارغ ما ينعرض.
-
-    المحاضرة تنحسب حتى لو بعدها بدون ملفات: زرها يبين والمحتوى يجي بعدين.
-    """
-    assert kind in (None, "quizzes", "lectures")
-    parts = {
-        "quizzes": """SELECT subject_id, chapter_id, topic_id FROM quizzes q
-                      WHERE EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)""",
-        "lectures": "SELECT subject_id, chapter_id, topic_id FROM lectures",
-    }
-    items = " UNION ALL ".join(parts[key] for key in ([kind] if kind else parts))
+async def filled() -> set[str]:
+    """الأماكن اللي بيها امتحان بي أسئلة، هي أو اللي جواها. الفارغ ما ينعرض للطالب."""
     rows = await db.all(
-        f"""WITH items AS ({items}),
+        """WITH items AS (SELECT subject_id, chapter_id, topic_id FROM quizzes q
+                          WHERE EXISTS (SELECT 1 FROM questions WHERE quiz_id = q.id)),
            in_topics AS (SELECT topic_id AS id FROM items WHERE topic_id IS NOT NULL),
            in_chapters AS (SELECT chapter_id AS id FROM items WHERE chapter_id IS NOT NULL
                            UNION SELECT chapter_id FROM topics WHERE id IN in_topics),
@@ -82,6 +73,21 @@ async def filled(kind: str | None = None) -> set[str]:
            SELECT 't' || id AS code FROM in_topics UNION SELECT 'c' || id FROM in_chapters
            UNION SELECT 's' || id FROM in_subjects""")
     return {row["code"] for row in rows}
+
+
+async def twin(names: list[str]) -> str | None:
+    """مكان الامتحانات اللي يقابل قسم محاضرات بنفس الأسماء: «الفصل الأول» يقابل «الفصل الأول: الثرموداينمك»."""
+    def same(one: str, other: str) -> bool:
+        one, other = one.removeprefix("ال").strip(), other.removeprefix("ال").strip()
+        return one == other or one.startswith(other + ":") or other.startswith(one + ":")
+
+    code, found, stocked = "", None, await filled()
+    for name in names:
+        code = next((row["code"] for row in await children(code) if same(row["name"], name)), "")
+        if not code or code not in stocked:
+            break
+        found = code
+    return found
 
 
 async def add_child(code: str, name: str) -> str:
@@ -144,7 +150,7 @@ async def questions(code: str = "", for_poll: bool = False) -> list[int]:
     """
     where = ["1"]
     if code:
-        where.append(f"quiz_id IN ({','.join(map(str, await inside('quizzes', code))) or 0})")
+        where.append(f"quiz_id IN ({','.join(map(str, await inside(code))) or 0})")
     if for_poll:
         where.append(f"""photo IS NULL AND length(question_text) <= {POLL_QUESTION} AND COALESCE(wrong1, '') != ''
                          AND length(correct_answer) <= {POLL_OPTION} AND length(wrong1) <= {POLL_OPTION}
@@ -202,80 +208,19 @@ async def add_daily(item: dict, points: int) -> int:
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", *_columns(item), points)).id
 
 
-# ---------------------------------------------------------------- المحاضرات
-
-ICONS = {"document": "📄", "video": "🎬", "audio": "🎧", "voice": "🎙", "photo": "🖼", "animation": "🎞",
-         "video_note": "🎬", "text": "🔗"}
-WAITING = "🕓"  # محاضرة زرها موجود ومحتواها بعده ما نزل
-
-
-async def lectures(code: str) -> list:
-    rows = await db.all(
-        f"""SELECT l.id, l.title, COUNT(f.id) AS n, MIN(f.msg_type) AS kind FROM lectures l
-            LEFT JOIN lecture_files f ON f.lecture_id = l.id WHERE l.{LEVELS[code[0]][1]} = ? GROUP BY l.id ORDER BY l.id""",
-        int(code[1:]))
-    return [{"id": row["id"], "title": row["title"], "n": row["n"],
-             "icon": ICONS.get(row["kind"], "📚") if row["n"] else WAITING} for row in rows]
-
-
-async def next_waiting(row) -> dict | None:
-    """المحاضرة الفارغة اللي بعد هاي بنفس المكان، وإذا ماكو بعدها فأول فارغة."""
-    empty = [one for one in await lectures(home_of(row)) if not one["n"] and one["id"] != row["id"]]
-    return next((one for one in empty if one["id"] > row["id"]), empty[0] if empty else None)
-
-
-async def lecture(lecture_id: int):
-    return await db.one("SELECT * FROM lectures WHERE id = ?", lecture_id)
-
-
-async def lecture_files(lecture_id: int) -> list:
-    return await db.all("SELECT * FROM lecture_files WHERE lecture_id = ? ORDER BY id", lecture_id)
-
-
-async def add_lecture(code: str, title: str) -> int:
-    return (await db.run(f"INSERT INTO exams.lectures (title, {LEVELS[code[0]][1]}) VALUES (?, ?)",
-                         clip(title, NAME_ROOM), int(code[1:]))).id
-
-
-async def add_file(lecture_id: int, kind: str, file_id: str | None, text: str | None) -> None:
-    await db.run("INSERT INTO exams.lecture_files (lecture_id, msg_type, file_id, text_data) VALUES (?, ?, ?, ?)",
-                 lecture_id, kind, file_id, text)
-
-
-async def drop_files(lecture_id: int, last_only: bool = False) -> None:
-    """يفرّغ المحاضرة، أو يشيل آخر ملف بس. المحاضرة نفسها تبقى."""
-    where = "id = (SELECT MAX(id) FROM exams.lecture_files WHERE lecture_id = ?)" if last_only else "lecture_id = ?"
-    await db.run(f"DELETE FROM exams.lecture_files WHERE {where}", lecture_id)
-
-
-async def merge_lectures(ids: list[int]) -> None:
-    """كل الملفات تصير محاضرة وحدة باسم الأولى."""
-    async with db.tx():
-        for other in ids[1:]:
-            await db.run("UPDATE exams.lecture_files SET lecture_id = ? WHERE lecture_id = ?", ids[0], other)
-            await db.run("DELETE FROM exams.lectures WHERE id = ?", other)
-
-
-async def drop_lecture(lecture_id: int) -> None:
-    async with db.tx():
-        await db.run("DELETE FROM exams.lecture_files WHERE lecture_id = ?", lecture_id)
-        await db.run("DELETE FROM exams.lectures WHERE id = ?", lecture_id)
-
-
 # ---------------------------------------------------------------- الحذف: وياه كل اللي داخله
 
-async def inside(table: str, code: str) -> list[int]:
-    """أرقام الامتحانات أو المحاضرات بالمكان وكل اللي جواه."""
-    assert table in ("quizzes", "lectures")
+async def inside(code: str) -> list[int]:
+    """أرقام الامتحانات بالمكان وكل اللي جواه."""
     number = int(code[1:])
     rows = await db.all({
-        "s": f"""SELECT id FROM {table} WHERE subject_id = ?1
+        "s": """SELECT id FROM quizzes WHERE subject_id = ?1
                  OR chapter_id IN (SELECT id FROM chapters WHERE subject_id = ?1)
                  OR topic_id IN (SELECT t.id FROM topics t JOIN chapters c ON c.id = t.chapter_id
                                  WHERE c.subject_id = ?1)""",
-        "c": f"""SELECT id FROM {table} WHERE chapter_id = ?1
+        "c": """SELECT id FROM quizzes WHERE chapter_id = ?1
                  OR topic_id IN (SELECT id FROM topics WHERE chapter_id = ?1)""",
-        "t": f"SELECT id FROM {table} WHERE topic_id = ?1",
+        "t": "SELECT id FROM quizzes WHERE topic_id = ?1",
     }[code[0]], number)
     return [row["id"] for row in rows]
 
@@ -289,10 +234,8 @@ async def drop_quiz(quiz_id: int) -> None:
 async def drop_place(code: str) -> None:
     number = int(code[1:])
     async with db.tx():
-        for quiz_id in await inside("quizzes", code):
+        for quiz_id in await inside(code):
             await drop_quiz(quiz_id)
-        for lecture_id in await inside("lectures", code):
-            await drop_lecture(lecture_id)
         if code[0] == "s":
             await db.run(
                 "DELETE FROM exams.topics WHERE chapter_id IN (SELECT id FROM chapters WHERE subject_id = ?)", number)

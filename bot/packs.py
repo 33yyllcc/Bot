@@ -159,21 +159,16 @@ def describe(pack: dict) -> str:
 
 async def load(pack: dict) -> dict:
     """يضيف المادة للبوت. الموجود بنفس الاسم يتكمل عليه، والامتحان اللي اسمه موجود بمكانه ما يتكرر."""
-    from bot import library  # هنا حتى الفحص من السيرفر (python -m bot.packs) ما يحتاج إعدادات البوت
+    from bot import library, shelf  # هنا حتى الفحص من السيرفر (python -m bot.packs) ما يحتاج إعدادات البوت
     from bot.database import db
 
-    report = {"code": "", "exams": 0, "questions": 0, "lectures": 0, "skipped": 0}
+    report = {"code": "", "shelf": 0, "exams": 0, "questions": 0, "lectures": 0, "skipped": 0}
 
     async def spot(parent: str, name: str) -> str:
         found = next((row["code"] for row in await library.children(parent) if row["name"] == name), None)
         return found or await library.add_child(parent, name)
 
     async def add(code: str, item: dict) -> None:
-        titles = {row["title"] for row in await library.lectures(code)}
-        for title in item["lectures"]:
-            if title not in titles:
-                await library.add_lecture(code, title)
-                report["lectures"] += 1
         taken = {row["name"] for row in await library.quizzes(code)}
         for exam in item["exams"]:
             if exam["name"] in taken:
@@ -185,14 +180,33 @@ async def load(pack: dict) -> dict:
             report["exams"] += 1
             report["questions"] += len(exam["questions"])
 
+    async def shelve(names: list[str], titles: list[str]) -> None:
+        """أزرار المحاضرات تروح لرفها، بنفس أسماء المادة والفصل."""
+        folder = 0
+        for name in names if titles else []:
+            folder = await shelf.folder_named(folder, name)
+            report["shelf"] = report["shelf"] or folder
+        have = {row["title"] for row in await shelf.lectures(folder)} if titles else set()
+        for title in titles:
+            if title not in have:
+                await shelf.add_lecture(folder, title)
+                report["lectures"] += 1
+
     async with db.tx():
-        report["code"] = subject = await spot("", pack["subject"])
-        await add(subject, pack)
+        if summary(pack)["exams"]:
+            report["code"] = subject = await spot("", pack["subject"])
+            await add(subject, pack)
+            for chapter in pack["chapters"]:
+                if chapter["exams"] or chapter["topics"]:
+                    code = await spot(subject, chapter["name"])
+                    await add(code, chapter)
+                    for topic in chapter["topics"]:
+                        await add(await spot(code, topic["name"]), topic)
+        await shelve([pack["subject"]], pack["lectures"])
         for chapter in pack["chapters"]:
-            code = await spot(subject, chapter["name"])
-            await add(code, chapter)
+            await shelve([pack["subject"], chapter["name"]], chapter["lectures"])
             for topic in chapter["topics"]:
-                await add(await spot(code, topic["name"]), topic)
+                await shelve([pack["subject"], chapter["name"], topic["name"]], topic["lectures"])
     return report
 
 

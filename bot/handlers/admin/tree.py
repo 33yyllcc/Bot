@@ -1,4 +1,4 @@
-"""لوحة الإدارة، وترتيب المواد: كل مكان بشاشة وحدة، تضيف بي وتعدل وتحذف."""
+"""لوحة الإدارة، ومواد الامتحانات: كل مكان بشاشة وحدة، تضيف بي وتعدل وتحذف. المحاضرات بملفها (lectures.py)."""
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import library, people
 from bot.database import db
-from bot.handlers.admin import lectures, questions
+from bot.handlers.admin import questions
 from bot.handlers.admin.where import ASK_NAME, chapter_rows, pairs, stream_rows
 from bot.ui import RED, ask, back, btn, count, esc, kb, show, toast
 
@@ -24,8 +24,8 @@ async def panel(event, role: str) -> None:
     await show(event, "🛠 <b>لوحة الإدارة</b>\n\nشنو تريد تضيف؟\n\n"
                       "<i>أسرع طريقة: دز الملف أو السؤال هنا مباشرة، وأنا أسألك وين أحطه.\n"
                       "📦 عندك ملف أسئلة جاهز (json)؟ دزه هنا وينضاف كله بضغطة.</i>", kb(
-        [btn("📚 أضف محاضرات", "go_lec"), btn("❓ أضف أسئلة", "go_q")],
-        btn("🗂 المواد: شوف وعدّل", "manage_content"),
+        btn("📚 المحاضرات", "sh_0"),
+        [btn("❓ أضف أسئلة", "go_q"), btn("✍️ مواد الامتحانات", "manage_content")],
         [btn("⭐ تحدي اليوم", "add_daily_q"), btn("🧠 التحفيز والأجواء", "manage_psychology")],
         btn("🔘 أزرار القائمة", "bm_0"),
         back("home" if role == people.ADMIN else "owner_panel")))
@@ -45,7 +45,7 @@ async def panel_command(message: Message, state: FSMContext, role) -> None:
 @router.callback_query(F.data == "manage_content")
 async def root(call: CallbackQuery) -> None:
     rows = await library.children("")
-    await show(call, "🗂 <b>المواد</b>" + ("" if rows else "\n\nبعدها فارغة. سوّيها بضغطة وحدة 👇"), kb(
+    await show(call, "✍️ <b>مواد الامتحانات</b>" + ("" if rows else "\n\nبعدها فارغة. سوّيها بضغطة وحدة 👇"), kb(
         *pairs([btn(f"📘 {row['name']}", f"mg_{row['code']}") for row in rows]),
         *([] if rows else stream_rows("mg_stream")), btn("➕ مادة", "mg_new_0"), back("admin_panel")))
 
@@ -60,32 +60,28 @@ async def screen(event, code: str) -> None:
     if not spot:
         await show(event, "هالمكان انحذف.", kb(back("manage_content")))
         return
-    rows, books, exams = await library.children(code), await library.lectures(code), await library.quizzes(code)
+    rows, exams = await library.children(code), await library.quizzes(code)
     child = {"s": "فصل", "c": "موضوع"}.get(code[0])
-    inside = [f"📚 {count(len(books), 'lecture')}"] * bool(books) + [f"✍️ {count(len(exams), 'exam')}"] * bool(exams)
-    empty = "اختار، أو أضف هنا 👇" if rows else "بعده فارغ. أضف 👇"
-    await show(event, f"🗂 <b>{esc(spot.path)}</b>\n\n{'   '.join(inside) or empty}", kb(
+    inside = (f"✍️ {count(len(exams), 'exam')}" if exams
+              else "اختار، أو أضف هنا 👇" if rows else "بعده فارغ. أضف 👇")
+    await show(event, f"🗂 <b>{esc(spot.path)}</b>\n\n{inside}", kb(
         *pairs([btn(f"{'📑' if code[0] == 's' else '📌'} {row['name']}", f"mg_{row['code']}") for row in rows]),
         chapter_rows(f"mg_chapters_{code}") if code[0] == "s" and not rows else None,
-        *[btn(f"{row['icon']} {row['title']}", f"lm_{row['id']}") for row in books],
         *[btn(f"✍️ {row['name']} ({row['n']})", f"qz_{row['id']}") for row in exams],
-        [btn("➕ محاضرات", f"mg_lec_{code}"), btn("➕ أسئلة", f"mg_q_{code}")],
+        btn("➕ أسئلة", f"mg_q_{code}"),
         [btn(f"➕ {child}", f"mg_new_{code}") if child else None, btn("✏️ الاسم", f"mg_name_{code}"),
          btn("🗑 احذف", f"mg_del_{code}", RED)],
         back(f"mg_{spot.parent}" if spot.parent else "manage_content")))
 
 
-@router.callback_query(F.data.regexp(r"^mg_(lec|q)_[sct]\d+$"))
+@router.callback_query(F.data.regexp(r"^mg_q_[sct]\d+$"))
 async def add_here(call: CallbackQuery, state: FSMContext, bot: Bot, user) -> None:
-    _, job, code = call.data.split("_")
+    code = call.data[5:]
     if not await library.place(code):
         await screen(call, code)
         return
     await library.remember(user["user_id"], code)
-    if job == "lec":
-        await lectures.collect(call, state, bot, user["user_id"], code)
-    else:
-        await questions.choose_quiz(call, state, bot, user["user_id"], code, [])
+    await questions.choose_quiz(call, state, bot, user["user_id"], code, [])
 
 
 @router.callback_query(F.data.regexp(r"^mg_stream_(sci|lit)$"))
@@ -142,10 +138,10 @@ async def delete_check(call: CallbackQuery) -> None:
     if not spot:
         await screen(call, code)
         return
-    exams, books = await library.inside("quizzes", code), await library.inside("lectures", code)
+    exams = await library.inside(code)
     asked = sum([await db.value("SELECT COUNT(*) FROM questions WHERE quiz_id = ?", each) for each in exams])
-    await show(call, f"🗑 <b>تحذف «{esc(spot.name)}»؟</b>\n\nوينحذف وياه: {count(len(books), 'lecture')}، "
-                     f"{count(len(exams), 'exam')}، {count(asked, 'question')}.\nنقاط الطلاب تبقى.",
+    await show(call, f"🗑 <b>تحذف «{esc(spot.name)}»؟</b>\n\nوينحذف وياه: {count(len(exams), 'exam')}، "
+                     f"{count(asked, 'question')}.\nالمحاضرات ونقاط الطلاب تبقى.",
                kb([back(f"mg_{code}", "⬅️ لا"), btn("إي، احذف الكل", f"mg_wipe_{code}", RED)]))
 
 

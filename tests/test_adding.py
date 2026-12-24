@@ -22,7 +22,7 @@ async def rows(table: str) -> list[dict]:
 async def chapter(admin) -> str:
     """مادة وفصول بثلاث ضغطات."""
     await admin.press("admin_panel")
-    await admin.tap("أضف محاضرات")
+    await admin.tap("أضف أسئلة")
     await admin.tap("العلمي")
     await admin.tap("الفيزياء")
     await admin.tap("⚡ 4")
@@ -30,17 +30,27 @@ async def chapter(admin) -> str:
     return (await db.value("SELECT last_place FROM users WHERE user_id = ?", admin.id))
 
 
+async def shelf_chapter(admin) -> None:
+    """مكان محاضرات، والبوت ينتظر ملفاته."""
+    await admin.press("sh_add_0")
+    await admin.say("الفيزياء\nالكيمياء")
+    await admin.tap("الفيزياء")
+    await admin.tap("أضف فصل")
+    await admin.say("2")
+    await admin.tap("الفصل الثاني")
+    await admin.tap("دز ملفات وتصير محاضرات")
+
+
 # ---------------------------------------------------------------- المحاضرات
 
 async def test_from_nothing_to_a_lecture(world, admin, ali):
-    code = await chapter(admin)
-    assert (await library.place(code)).path == "الفيزياء ← الفصل الثاني"
-    assert len(await rows("subjects")) == 7 and len(await rows("chapters")) == 4
+    await shelf_chapter(admin)
+    assert not await rows("subjects")  # مفصولة عن الامتحانات
     await admin.send("document", "PDF1", name="الحركة_الخطية.pdf")
     await admin.send("video", "VID", caption="شرح القوة\nالجزء الأول")
     await admin.send("voice", "VOI")
     await world.settle()
-    assert [row["title"] for row in await rows("lectures")] == ["الحركة الخطية", "شرح القوة", "محاضرة 3"]
+    assert [row["title"] for row in await rows("lectures")] == ["الحركة الخطية", "شرح القوة", "المحاضرة 3"]
     assert sum("انحفظت" in (m.text or "") for m in admin.messages) == 1  # رسالة حالة وحدة مو ثلاثة
     await admin.tap("خلصت")
     assert "3 محاضرات" in admin.screen
@@ -60,7 +70,7 @@ async def test_from_nothing_to_a_lecture(world, admin, ali):
 
 
 async def test_photos_in_a_row_are_one_lecture(world, admin, ali):
-    await chapter(admin)
+    await shelf_chapter(admin)
     for number in range(12):
         await admin.send("photo", f"P{number}")
     await world.settle()
@@ -75,7 +85,7 @@ async def test_photos_in_a_row_are_one_lecture(world, admin, ali):
 
 
 async def test_merge_and_undo(world, admin):
-    await chapter(admin)
+    await shelf_chapter(admin)
     await admin.send("document", "A", name="أول.pdf")
     await admin.send("video", "B")
     await world.settle()
@@ -86,6 +96,12 @@ async def test_merge_and_undo(world, admin):
 
 
 # ---------------------------------------------------------------- الأسئلة
+
+async def test_all_the_subjects_in_one_tap(world, admin):
+    code = await chapter(admin)
+    assert (await library.place(code)).path == "الفيزياء ← الفصل الثاني"
+    assert len(await rows("subjects")) == 7 and len(await rows("chapters")) == 4
+
 
 async def open_questions(admin) -> None:
     await chapter(admin)
@@ -195,7 +211,7 @@ async def test_what_cannot_be_read_is_explained(world, admin):
 # ---------------------------------------------------------------- بدون قوائم
 
 async def test_just_send_the_files(world, admin):
-    await chapter(admin)
+    await shelf_chapter(admin)
     await admin.say("/menu")
     for number in range(3):
         await admin.send("document", f"D{number}", name=f"ملزمة {number}.pdf")
@@ -203,6 +219,7 @@ async def test_just_send_the_files(world, admin):
     assert "3 رسائل" in admin.screen
     await admin.tap("محاضرة")
     await admin.tap("نفس المكان")
+    await admin.tap("محاضرة جديدة هنا")
     assert [row["title"] for row in await rows("lectures")] == ["ملزمة 0", "ملزمة 1", "ملزمة 2"]
     assert "انحفظت" in admin.screen
 
@@ -227,7 +244,7 @@ async def test_students_files_open_no_doors(world, ali):
     await ali.send("document", "D", name="x.pdf")
     await world.settle()
     assert "ما فهمت" in ali.screen
-    for data in ("go_lec", "go_q", "qk_lec", "mg_new_0", "bm_0", "be_1", "aq_open_1"):
+    for data in ("sh_0", "sh_wipe_0", "go_q", "qk_lec", "mg_new_0", "bm_0", "be_1", "aq_open_1"):
         await ali.press(data)
         assert "قديم" in ali.alerts[-1]
     await ali.say("/add")
@@ -276,16 +293,11 @@ async def test_tree_names_and_delete(world, admin):
     await admin.tap("الحرارية")
     await admin.tap("الاسم")
     await admin.say("الكيمياء الحرارية")
-    await admin.tap("➕ محاضرات")
-    await admin.say("https://youtu.be/abc")
-    await world.settle()
-    await admin.tap("خلصت")
-    assert (await rows("lectures"))[0]["title"] == "محاضرة 1"
     await admin.press("mg_s1")
     await admin.tap("احذف")
-    assert "محاضرة وحدة" in admin.screen
+    assert "المحاضرات" in admin.screen and "تبقى" in admin.screen
     await admin.tap("إي، احذف")
-    assert [await rows(table) for table in ("subjects", "chapters", "lectures", "lecture_files")] == [[]] * 4
+    assert [await rows(table) for table in ("subjects", "chapters")] == [[]] * 2
 
 
 async def test_menu_buttons_editor(world, admin, ali):

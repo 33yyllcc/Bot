@@ -80,7 +80,7 @@ async def quick(call: CallbackQuery) -> None:
 
 
 async def quick_screen(event) -> None:
-    filled = await library.filled("quizzes")
+    filled = await library.filled()
     rows = [row for row in await library.children("") if row["code"] in filled]
     if not rows:
         await show(event, "⚡ <b>امتحان سريع</b>\n\nبعدها ما نزلت أسئلة. ارجعلنا قريب.", kb(HOME))
@@ -95,7 +95,7 @@ async def quick_screen(event) -> None:
 @router.callback_query(F.data.regexp(r"^quick_s\d+$"))
 async def chapters(call: CallbackQuery, state: FSMContext, user) -> None:
     code = call.data.removeprefix("quick_")
-    spot, filled = await library.place(code), await library.filled("quizzes")
+    spot, filled = await library.place(code), await library.filled()
     rows = [row for row in await library.children(code) if row["code"] in filled]
     if not spot or len(rows) < 2:
         await start(call, state, user, code)

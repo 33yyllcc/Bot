@@ -6,12 +6,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import library
-from bot.handlers.admin import lectures, questions
+from bot.handlers.admin import questions
 from bot.ui import ask, back, btn, esc, kb, show
 
 router = Router()
 
-JOBS = {"lec": "📚 <b>محاضرة جديدة</b>", "q": "❓ <b>أسئلة جديدة</b>"}
+TITLE = "❓ <b>أسئلة جديدة</b>"
 
 
 class Where(StatesGroup):
@@ -19,15 +19,15 @@ class Where(StatesGroup):
     name = State()
 
 
-async def start(event, state: FSMContext, user_id: int, job: str, items: list[dict] | None = None) -> None:
+async def start(event, state: FSMContext, user_id: int, items: list[dict] | None = None) -> None:
     await state.set_state(Where.pick)
-    await state.set_data({"job": job, "items": items or []})
+    await state.set_data({"items": items or []})
     await level(event, state, user_id, "")
 
 
-@router.callback_query(F.data.in_({"go_lec", "go_q"}))
+@router.callback_query(F.data == "go_q")
 async def begin(call: CallbackQuery, state: FSMContext, user) -> None:
-    await start(call, state, user["user_id"], call.data[3:])
+    await start(call, state, user["user_id"])
 
 
 def pairs(cells: list) -> list:
@@ -43,13 +43,12 @@ def chapter_rows(prefix: str) -> list:
 
 
 async def level(event, state: FSMContext, user_id: int, code: str) -> None:
-    job = (await state.get_data())["job"]
     rows = await library.children(code)
     cells = [btn(f"{'📘' if not code else '📑' if code[0] == 's' else '📌'} {row['name']}", f"w_go_{row['code']}")
              for row in rows]
     if not code:
         last = await library.last_place(user_id)
-        text = f"{JOBS[job]}\n\n" + ("وين نحطها؟" if rows else "أول شي نسوي المواد. بضغطة وحدة 👇")
+        text = f"{TITLE}\n\n" + ("وين نحطها؟" if rows else "أول شي نسوي المواد. بضغطة وحدة 👇")
         await show(event, text, kb(
             btn(f"📍 نفس المكان: {last.path}", f"w_here_{last.code}") if last else None,
             *pairs(cells), *([] if rows else stream_rows("w_stream")),
@@ -60,7 +59,7 @@ async def level(event, state: FSMContext, user_id: int, code: str) -> None:
         await level(event, state, user_id, "")
         return
     whole = "📘 للمادة كلها" if code[0] == "s" else "📑 للفصل كله"
-    text = f"{JOBS[job]}\n📍 {esc(spot.path)}\n\n"
+    text = f"{TITLE}\n📍 {esc(spot.path)}\n\n"
     text += "بأي فصل؟" if rows else "كم فصل بالمادة؟ أسويها كلها بضغطة 👇" if code[0] == "s" else "وين بالضبط؟"
     await show(event, text, kb(
         *pairs(cells), chapter_rows(f"w_chapters_{code}") if code[0] == "s" and not rows else None,
@@ -94,10 +93,7 @@ async def chosen(event, state: FSMContext, bot: Bot, user_id: int, code: str) ->
         await level(event, state, user_id, "")
         return
     await library.remember(user_id, code)
-    if data["job"] == "lec":
-        await lectures.collect(event, state, bot, user_id, code, data["items"])
-    else:
-        await questions.choose_quiz(event, state, bot, user_id, code, data["items"])
+    await questions.choose_quiz(event, state, bot, user_id, code, data["items"])
 
 
 @router.callback_query(Where.pick, F.data.regexp(r"^w_stream_(sci|lit)$"), flags={"keep": True})

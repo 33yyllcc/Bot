@@ -155,8 +155,8 @@ async def test_funding_reaches_fifty_thousand(world, founder):
 
 
 async def test_lectures_can_be_protected(world, ali, founder):
-    subject = (await db.run("INSERT INTO exams.subjects (name) VALUES ('الكيمياء')")).id
-    lecture = (await db.run("INSERT INTO exams.lectures (subject_id, title) VALUES (?, 'محاضرة')", subject)).id
+    subject = (await db.run("INSERT INTO exams.shelves (name) VALUES ('الكيمياء')")).id
+    lecture = (await db.run("INSERT INTO exams.lectures (shelf_id, title) VALUES (?, 'محاضرة')", subject)).id
     for kind in ("photo", "photo", "document"):
         await db.run("INSERT INTO exams.lecture_files (lecture_id, msg_type, file_id) VALUES (?, ?, 'F')", lecture, kind)
 

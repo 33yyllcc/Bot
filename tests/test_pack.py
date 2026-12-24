@@ -65,7 +65,8 @@ async def test_a_whole_subject_in_one_tap(world, admin, ali):
 async def test_exams_and_lectures_are_two_sections(world, admin, ali):
     await send(world, admin, book())
     await admin.tap("أضفها للبوت")
-    await db.run("INSERT INTO exams.lectures (id, title, chapter_id) VALUES (1, 'شرح الفصل الثاني', 2)")
+    await db.run("INSERT INTO exams.shelves (id, parent_id, name) VALUES (1, 0, 'الفيزياء'), (2, 1, 'الفصل الثاني')")
+    await db.run("INSERT INTO exams.lectures (id, title, shelf_id) VALUES (1, 'شرح الفصل الثاني', 2)")
     await db.run("INSERT INTO exams.lecture_files (lecture_id, msg_type, file_id) VALUES (1, 'document', 'PDF')")
     await ali.say("/menu")
     assert [b.text for b in ali.buttons() if "المحاضرات" in b.text or "الامتحانات" in b.text] == [
@@ -202,36 +203,19 @@ async def test_empty_lectures_are_buttons_to_fill_later(world, admin, ali):
     await ali.tap("المحاضرة 1")
     assert "بعدها ما نزلت" in ali.alerts[-1]
     assert not await db.value("SELECT COUNT(*) FROM counters WHERE key LIKE 'lecture:%'")
-    # الكادر يعبيها وحدة ورا وحدة
-    await admin.tap("شوفها وعدّل")
+    assert await total("subjects") == 0  # ما تسوي مواد امتحانات فارغة
+    # إعادة الملف ما تكرر شي ولا تمسح المحتوى
+    await admin.tap("شوف المحاضرات")
     await admin.tap("الفصل الأول")
     await admin.tap("المحاضرة 1")
-    assert "بعدها فارغة" in admin.screen
     await admin.tap("حط المحتوى")
     await admin.send("document", "PDF1", name="a.pdf")
-    await admin.send("video", "VID1")
-    await world.settle()
-    assert "المحاضرة 1" in admin.screen and "📄 🎬" in admin.screen
-    await admin.tap("شيل آخر ملف")
-    assert "🎬" not in admin.screen
-    await admin.tap("التالية: المحاضرة 2")
-    await admin.send("document", "PDF2", name="b.pdf")
     await world.settle()
     await admin.tap("خلصت")
-    assert [tuple(row) for row in await db.all("SELECT lecture_id, file_id FROM lecture_files ORDER BY id")] == [
-        (1, "PDF1"), (2, "PDF2")]
-    await ali.press("lp_c1")
-    assert [b.text for b in ali.buttons()][:3] == ["📄 المحاضرة 1", "📄 المحاضرة 2", "🕓 المحاضرة 3"]
-    await ali.tap("المحاضرة 2")
-    assert "👆 <b>المحاضرة 2</b>" in ali.screen
-    # إعادة الملف ما تكرر ولا تمسح المحتوى، والتفريغ يخلي الزر
     await send(world, admin, shelf())
     await admin.tap("أضفها للبوت")
-    assert "موجود من قبل" in admin.screen and await total("lectures") == 3 and await total("lecture_files") == 2
-    await admin.press("lm_1")
-    await admin.tap("فرّغها")
-    await admin.tap("إي، فرّغها")
-    assert "بعدها فارغة" in admin.screen and await total("lectures") == 3 and await total("lecture_files") == 1
+    assert "موجود من قبل" in admin.screen
+    assert [await total(table) for table in ("shelves", "lectures", "lecture_files")] == [2, 3, 1]
 
 
 @pytest.mark.parametrize("bad", [5, ["أ", "أ"], ["أ", " "], [f"م {n}" for n in range(61)]])

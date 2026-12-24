@@ -6,6 +6,7 @@
 
 import logging
 
+from bot import shelf
 from bot.database import db
 from bot.store import store
 from bot.ui import md_to_html, web_link
@@ -141,6 +142,8 @@ CREATE TABLE IF NOT EXISTS exams.lectures (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS exams.lecture_files (
     id INTEGER PRIMARY KEY AUTOINCREMENT, lecture_id INTEGER, msg_type TEXT, file_id TEXT, text_data TEXT);
+CREATE TABLE IF NOT EXISTS exams.shelves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER NOT NULL DEFAULT 0, name TEXT, sort INTEGER);
 CREATE TABLE IF NOT EXISTS exams.contents (
     id INTEGER PRIMARY KEY AUTOINCREMENT, button_id INTEGER, msg_type TEXT, file_id TEXT, text_data TEXT,
     seq_order INTEGER);
@@ -153,7 +156,7 @@ NEW_COLUMNS = {
         "current_streak": "INTEGER DEFAULT 0", "longest_streak": "INTEGER DEFAULT 0", "last_active_date": "DATE",
         "study_buddy_id": "INTEGER", "is_blocked": "INTEGER DEFAULT 0", "shields": "INTEGER DEFAULT 0",
         "invite_code": "TEXT", "pending_link": "TEXT", "rest_ended_at": "INTEGER DEFAULT 0",
-        "last_place": "TEXT", "invited_by": "INTEGER", "invite_paid": "INTEGER DEFAULT 0",
+        "last_place": "TEXT", "last_shelf": "INTEGER", "invited_by": "INTEGER", "invite_paid": "INTEGER DEFAULT 0",
         "ref_code": "TEXT", "room_mute": "INTEGER DEFAULT 0", "day_goal": "INTEGER DEFAULT 0",
         "banned": "INTEGER DEFAULT 0",
     },
@@ -171,6 +174,7 @@ NEW_COLUMNS = {
     "exams.questions": {"why": "TEXT", "photo": "TEXT"},
     "exams.daily_challenge": {"why": "TEXT", "photo": "TEXT"},
     "exams.buttons": {"url": "TEXT"},
+    "exams.lectures": {"shelf_id": "INTEGER", "sort": "INTEGER"},
     "exams.contents": {"is_html": "INTEGER DEFAULT 0"},
 }
 
@@ -219,9 +223,8 @@ CREATE INDEX IF NOT EXISTS exams.idx_questions_quiz ON questions(quiz_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_subject ON quizzes(subject_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_chapter ON quizzes(chapter_id);
 CREATE INDEX IF NOT EXISTS exams.idx_quizzes_topic ON quizzes(topic_id);
-CREATE INDEX IF NOT EXISTS exams.idx_lectures_subject ON lectures(subject_id);
-CREATE INDEX IF NOT EXISTS exams.idx_lectures_chapter ON lectures(chapter_id);
-CREATE INDEX IF NOT EXISTS exams.idx_lectures_topic ON lectures(topic_id);
+CREATE INDEX IF NOT EXISTS exams.idx_lectures_shelf ON lectures(shelf_id);
+CREATE INDEX IF NOT EXISTS exams.idx_shelves_parent ON shelves(parent_id);
 CREATE INDEX IF NOT EXISTS exams.idx_lecture_files ON lecture_files(lecture_id);
 CREATE INDEX IF NOT EXISTS exams.idx_chapters_subject ON chapters(subject_id);
 CREATE INDEX IF NOT EXISTS exams.idx_topics_chapter ON topics(chapter_id);
@@ -262,6 +265,7 @@ async def migrate() -> None:
             await _upgrade_exams()
         if old_users:
             await _upgrade_users()
+        await shelf.adopt()
         await db.run(f"PRAGMA exams.user_version = {VERSION}")
         await db.run(f"PRAGMA main.user_version = {VERSION}")
     if store.get("format") != "html":
