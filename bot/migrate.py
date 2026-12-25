@@ -177,8 +177,9 @@ NEW_COLUMNS = {
     "main.room_cards": {"thread_id": "INTEGER", "checked_at": "INTEGER DEFAULT 0"},
     "main.contests": {"litter": "TEXT DEFAULT ''"},
     "main.countdowns": {"pic_key": "TEXT", "pic_id": "TEXT", "day_key": "TEXT", "day_pic": "TEXT",
-                        "everywhere": "INTEGER DEFAULT 0", "groups_done": "TEXT", "people_done": "TEXT"},
-    "main.countdown_places": {"pic": "TEXT", "auto": "INTEGER DEFAULT 0"},
+                        "everywhere": "INTEGER DEFAULT 0", "groups_done": "TEXT", "people_done": "TEXT",
+                        "button": "INTEGER DEFAULT 1"},
+    "main.countdown_places": {"pic": "TEXT", "auto": "INTEGER DEFAULT 0", "button": "INTEGER DEFAULT 1"},
     "main.broadcasts": {"options": "TEXT", "at": "INTEGER DEFAULT 0"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {

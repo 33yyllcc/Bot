@@ -11,6 +11,7 @@ from bot.countdowns import DAY
 from bot.database import db
 from bot.handlers.admin.setup import reach, target_of
 from bot.store import store
+from bot.texts import BRAND
 from bot.ui import LINE, RED, ask, back, btn, choose_chat, clip, count, esc, kb, moment_in, show, toast
 
 router = Router()
@@ -122,6 +123,7 @@ async def open_one(event, row_id: int) -> None:
     await show(event, "\n".join(lines), kb(
         btn("📍 وجّهه لكروب أو قناة", f"cd_where_{row_id}_0") if live else None,
         btn(f"{'✅' if wide else '📌'} تثبيت وتجديد بكل الكروبات والحسابات", f"cd_all_{row_id}") if live else None,
+        btn("🎒 زر البوت: وين يطلع", f"cd_btn_{row_id}_0") if live else None,
         choose_chat("↗️ دزه لأي محادثة ثانية", f"cd_{row_id}") if live else None,
         [btn("✏️ الاسم", f"cd_rename_{row_id}"), btn("🗓 الموعد", f"cd_redate_{row_id}")] if live else None,
         [btn("💬 كلام تحته", f"cd_note_{row_id}"),
@@ -235,7 +237,8 @@ async def _where(event, row_id: int, page: int = 0) -> None:
               f"cd_put_{row_id}_{spot['id']}_{page}") for spot in shown],
         [btn("➡️ قبلها", f"cd_where_{row_id}_{page - 1}") if page else None,
          btn("بعدها ⬅️", f"cd_where_{row_id}_{page + 1}") if len(spots) > (page + 1) * PAGE else None],
-        btn("➕ مكان ثاني", f"cd_add_{row_id}"), back(f"cd_open_{row_id}")))
+        btn("➕ مكان ثاني", f"cd_add_{row_id}"),
+        btn("🎒 زر البوت: وين يطلع", f"cd_btn_{row_id}_0") if here else None, back(f"cd_open_{row_id}")))
 
 
 @router.callback_query(F.data.regexp(r"^cd_put_\d+_-?\d+_\d+$"))
@@ -258,6 +261,59 @@ async def put(call: CallbackQuery, bot: Bot) -> None:
         trouble = await countdowns.send(bot, row, chat_id, spot["title"])
         await toast(call, f"⚠️ {trouble}" if trouble else f"✅ نزل بـ {spot['title']}", alert=bool(trouble))
     await _where(call, row_id, page)
+
+
+@router.callback_query(F.data.regexp(r"^cd_btn_\d+_\d+$"))
+async def buttons(call: CallbackQuery) -> None:
+    row_id, page = map(int, call.data.split("_")[2:])
+    await _buttons(call, row_id, page)
+
+
+async def _buttons(call: CallbackQuery, row_id: int, page: int = 0) -> None:
+    """زر البوت تحت العد: كل قناة أو كروب إله تشغيله وحده."""
+    row = await countdowns.get(row_id)
+    if not row or row["done"]:
+        await menu(call)
+        return
+    spots = [place for place in await countdowns.places(row_id) if place["chat_id"]]
+    channels = {one["chat_id"] for one in await chats.channels()}
+    spots.sort(key=lambda place: (place["chat_id"] not in channels, place["auto"], place["id"]))
+    page = min(page, max(len(spots) - 1, 0) // PAGE)
+    on = sum(place["button"] for place in spots)
+    lines = [f"🎒 <b>زر «{BRAND}»</b>", LINE, "يطلع تحت العد، واللي يضغطه يدخل البوت."]
+    if spots:
+        lines += [f"✅ شغّال بـ <b>{on:,}</b> من {len(spots):,} مكان", "", "اضغط على المكان حتى تشغله أو تطفيه 👇"]
+    else:
+        lines += ["", "العد بعد ما نزل بمكان. وجّهه أول، وبعدها اختار وين يطلع الزر."]
+    lines += ["", f"<i>الأماكن الجديدة: الزر {'شغّال' if row['button'] else 'طافي'} من ينزل بيها. يتغير ويه «بالكل».</i>"]
+    await show(call, "\n".join(lines), kb(
+        *[btn(f"{'✅' if place['button'] else '⬜️'} {'📢' if place['chat_id'] in channels else '👥'} "
+              f"{clip(place['title'], 42)}", f"cd_one_{place['id']}_{page}")
+          for place in spots[page * PAGE:(page + 1) * PAGE]],
+        [btn("➡️ قبلها", f"cd_btn_{row_id}_{page - 1}") if page else None,
+         btn("بعدها ⬅️", f"cd_btn_{row_id}_{page + 1}") if len(spots) > (page + 1) * PAGE else None],
+        [btn("✅ شغّله بالكل", f"cd_btnall_{row_id}_1"), btn("⬜️ طفّيه بالكل", f"cd_btnall_{row_id}_0")],
+        back(f"cd_open_{row_id}")))
+
+
+@router.callback_query(F.data.regexp(r"^cd_one_\d+_\d+$"))
+async def button_here(call: CallbackQuery, bot: Bot) -> None:
+    place_id, page = map(int, call.data.split("_")[2:])
+    place = await db.one("SELECT * FROM countdown_places WHERE id = ?", place_id)
+    if not place:
+        await toast(call, "العد انشال من هالمكان", alert=True)
+        return
+    await countdowns.set_button(bot, place_id)
+    await toast(call, f"{'⬜️ انطفى' if place['button'] else '✅ اشتغل'} بـ {clip(place['title'], 60)}")
+    await _buttons(call, place["countdown_id"], page)
+
+
+@router.callback_query(F.data.regexp(r"^cd_btnall_\d+_[01]$"))
+async def button_all(call: CallbackQuery) -> None:
+    row_id, on = map(int, call.data.split("_")[2:])
+    await countdowns.set_buttons(row_id, bool(on))
+    await toast(call, "✅ دا يشتغل بكل الأماكن" if on else "⬜️ دا ينطفي بكل الأماكن")
+    await _buttons(call, row_id)
 
 
 @router.callback_query(F.data.regexp(r"^cd_add_\d+$"))

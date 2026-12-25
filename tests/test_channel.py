@@ -237,7 +237,9 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     await founder.tap("📢 القناة")
     assert [b.text for b in founder.buttons()][:2] == ["✅ القناة", "✅ كروب السادس"]
     assert "الدورة" in shown(group) and "الدورة" in shown(linked)
-    assert not group.messages[-1].reply_markup  # صورة وكلامها، بدون زر
+    for place in (group, linked):
+        (only,), = place.messages[-1].reply_markup.inline_keyboard
+        assert only.text == "🎒 جنطة السادس الاعدادي" and only.url == "https://t.me/bait_test_bot"
     drawn = [call for call in used(world, "SendPhoto") if not isinstance(call.photo, str)]
     assert len(drawn) == 1  # رسمة وحدة لكل الأماكن
     await countdowns.tick(world.bot)

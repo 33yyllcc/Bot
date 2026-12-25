@@ -182,3 +182,40 @@ async def test_the_bots_own_pin_notice_is_removed(world, spots):
     await world.feed(message=t.Message(message_id=note.message_id, date=note.date, chat=spots.other.chat,
                                        from_user=t.User(id=world.bot.id, is_bot=True, first_name="b"), pinned_message=note))
     assert not spots.other.messages
+
+
+def has_button(place) -> bool:
+    markup = place.messages[-1].reply_markup
+    return bool(markup and markup.inline_keyboard)
+
+
+async def test_the_button_is_chosen_for_each_place(world, spots, hands):
+    await countdowns.send(world.bot, await countdowns.get(spots.row), -600, "ثاني")
+    assert has_button(spots.mine) and has_button(spots.other)
+    await spots.press(f"cd_open_{spots.row}")
+    await spots.tap("زر البوت")
+    assert "شغّال بـ <b>2</b> من 2" in spots.screen
+    await spots.tap("ثاني")
+    assert has_button(spots.mine) and not has_button(spots.other)  # فوراً، وبهالمكان بس
+    assert "شغّال بـ <b>1</b> من 2" in spots.screen and "⬜️ 👥 ثاني" in [b.text for b in spots.buttons()]
+    for minutes in (1, 24 * 60):  # الدقيقة وصورة اليوم الجديد ما يرجعنه
+        hands(minutes)
+        await turn_over(world)
+        assert has_button(spots.mine) and not has_button(spots.other)
+    # بكل مكان: الرسالة الجديدة تحافظ على اختياره، والحسابات بدون زر
+    await countdowns.everywhere(spots.row, True)
+    await turn_over(world)
+    hands(24 * 60)
+    await turn_over(world)
+    assert has_button(spots.mine) and not has_button(spots.other) and not has_button(spots.ali)
+    # بالكل، وحتى باللي ينزل بيه بعدين
+    await spots.press(f"cd_btnall_{spots.row}_0")
+    await turn_over(world)
+    late = world.group(-700, "جديد")
+    await late.joined(spots.ali)
+    hands(24 * 60)
+    await turn_over(world)
+    assert not any(has_button(one) for one in (spots.mine, spots.other, late))
+    await spots.press(f"cd_btnall_{spots.row}_1")
+    await turn_over(world)
+    assert all(has_button(one) for one in (spots.mine, spots.other, late))

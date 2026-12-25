@@ -21,10 +21,11 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import BufferedInputFile, InputMediaPhoto, Message
 
-from bot import channel, climb, clock
+from bot import climb, clock
 from bot.broadcaster import A_SECOND, in_background, turn
 from bot.database import db
-from bot.ui import DAYS, count, deliver, esc, hour_text, live_tag, rtl
+from bot.texts import BRAND
+from bot.ui import DAYS, count, deliver, esc, hour_text, kb, link, live_tag, rtl
 
 log = logging.getLogger(__name__)
 
@@ -214,6 +215,33 @@ async def edit(row_id: int, **values) -> None:
 
 # ---------------------------------------------------------------- الأماكن
 
+async def button(bot: Bot):
+    """الزر اللي تحت العد: يفتح البوت. كل مكان إله تشغيله وحده."""
+    return kb(link(f"🎒 {BRAND}", f"https://t.me/{(await bot.me()).username}"))
+
+
+async def _markup(bot: Bot, place):
+    """المشاركة (inline) لازم يبقى بيها زر: بدونه تليگرام ما يخلينا نجددها."""
+    return await button(bot) if place["button"] or place["inline_id"] else None
+
+
+async def set_button(bot: Bot, place_id: int) -> None:
+    """يشغل أو يطفي الزر بمكان واحد، ويبين فوراً."""
+    await db.run("UPDATE countdown_places SET button = 1 - button WHERE id = ?", place_id)
+    place = await db.one("SELECT * FROM countdown_places WHERE id = ?", place_id)
+    try:
+        await turn()
+        await bot.edit_message_reply_markup(**_where(place), reply_markup=await _markup(bot, place))
+    except TelegramAPIError as error:
+        await _trouble(place, error)
+
+
+async def set_buttons(row_id: int, on: bool) -> None:
+    """بكل الأماكن، وباللي ينزل بيه بعدين. يتغير بأول دورة."""
+    await db.run("UPDATE countdown_places SET button = ? WHERE countdown_id = ?", int(on), row_id)
+    await edit(row_id, button=int(on))
+
+
 async def _directed(row_id: int) -> int:
     return await db.value("SELECT COUNT(*) FROM countdown_places WHERE countdown_id = ? AND auto = 0", row_id)
 
@@ -235,9 +263,11 @@ async def send(bot: Bot, row, chat_id: int | str, title: str) -> str | None:
 
 async def _land(bot: Bot, row, chat_id: int | str, title: str, key: str, media, auto: bool = False) -> Message:
     await turn()
-    sent = await bot.send_photo(chat_id, media, caption=text_of(row), disable_notification=auto or None)
-    await db.run("""INSERT INTO countdown_places (countdown_id, chat_id, message_id, title, pic, auto)
-                    VALUES (?, ?, ?, ?, ?, ?)""", row["id"], sent.chat.id, sent.message_id, title, key, int(auto))
+    sent = await bot.send_photo(chat_id, media, caption=text_of(row), disable_notification=auto or None,
+                                reply_markup=await button(bot) if row["button"] else None)
+    await db.run("""INSERT INTO countdown_places (countdown_id, chat_id, message_id, title, pic, auto, button)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                 row["id"], sent.chat.id, sent.message_id, title, key, int(auto), row["button"])
     if row["pin"] or auto:
         await _pin(bot, sent)
     return sent
@@ -489,7 +519,8 @@ async def _renew(bot: Bot, place, text: str, key: str, media: str, over: bool) -
     """صورة جديدة: رسالة جديدة مثبتة، والقديمة تنمسح. بدون صوت، إلا يوم الموعد."""
     try:
         await turn()
-        sent = await bot.send_photo(place["chat_id"], media, caption=text, disable_notification=not over or None)
+        sent = await bot.send_photo(place["chat_id"], media, caption=text, disable_notification=not over or None,
+                                    reply_markup=await _markup(bot, place))
     except TelegramRetryAfter:
         return
     except TelegramAPIError as error:
@@ -503,7 +534,7 @@ async def _renew(bot: Bot, place, text: str, key: str, media: str, over: bool) -
 
 async def _edit(bot: Bot, place, text: str, key: str, media):
     """يعدل مكان واحد. الرسايل النصية القديمة تتحول لصورة بنفس مكانها."""
-    markup = await channel.open_bot(bot) if place["inline_id"] else None  # تليگرام ما يخلي نعدل المشاركة إذا بدون زر
+    markup = await _markup(bot, place)
     try:
         await turn()
         if place["pic"] == key:

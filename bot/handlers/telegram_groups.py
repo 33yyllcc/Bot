@@ -30,7 +30,6 @@ from aiogram.types import (
 )
 
 from bot import (
-    channel,
     chat_words,
     chats,
     clock,
@@ -485,7 +484,7 @@ async def found(query: InlineQuery, bot: Bot) -> None:
             results.append(InlineQueryResultCachedPhoto(
                 id=f"cd:{row['id']}", photo_file_id=picture, title=f"⏳ {row['title']}",
                 description="اضغط حتى ينزل العد هنا ويتجدد وحده", caption=countdowns.text_of(row),
-                reply_markup=await channel.open_bot(bot)))
+                reply_markup=await countdowns.button(bot)))
     for room in wanted:
         if not room or room["id"] in seen or room["phase"] in rooms.OVER or room["kind"] == "library":
             continue
