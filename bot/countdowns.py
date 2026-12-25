@@ -1,24 +1,28 @@
-"""العد التنازلي: رسالة تنزل بكروبات وقنوات، وتتعدل بمكانها لحد ما يوصل الموعد.
+"""العد التنازلي: صورة حية تنزل بكروبات وقنوات، وتتعدل بمكانها لحد ما يوصل الموعد. رسمها بـ climb.py.
 
 حتى ما يصير ضغط على السيرفر ولا على تليگرام:
 - كل عد محفوظ إله «التحديث الجاي» (next_at) باللحظة اللي الدقيقة تتبدل بيها، فالبوت يسأل سؤال واحد خفيف وبس.
-- الرسالة تتعدل كل دقيقة. وإذا الأماكن عبرت 120 (كل العدود سوا)، كل دقيقتين، وهكذا: التعديلات ما تعبر 120 بالدقيقة.
+- الكلام يتعدل كل دقيقة، والصورة تتبدل من يتغير رقمها الكبير بس (مرة باليوم، وبآخر يوم كل ساعة).
+- الصورة تنرسم وتنرفع مرة وحدة، وكل الأماكن تاخذ نفس رقمها من تليگرام.
+- إذا الأماكن عبرت 120 (كل العدود سوا)، كل دقيقتين، وهكذا: التعديلات ما تعبر 120 بالدقيقة.
 - نص واحد ينحسب لكل الأماكن، والتعديلات تمشي بدور الإرسال العام (20 بالثانية) وبدفعات صغيرة، فالسشنات ما تتأخر.
 - المكان اللي انحذفت رسالته أو انطرد البوت منه ينشال وحده.
 """
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 from datetime import datetime
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import BufferedInputFile, InputMediaPhoto, Message
 
-from bot import channel, clock
+from bot import channel, climb, clock
 from bot.broadcaster import in_background, turn
 from bot.database import db
-from bot.ui import DAYS, LINE, bar, count, esc, hour_text, live_tag, rtl
+from bot.ui import DAYS, count, esc, hour_text, rtl
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +32,10 @@ MOST = 20  # عد شغّال بنفس الوقت
 PLACES = 300  # مكان لكل عد
 BATCH = 10
 A_MINUTE = 120  # تعديل بالدقيقة لكل العدود سوا. حد الإرسال العام 1200
+TRIES = 5
+WORD = {"day": "يوم", "hour": "ساعة", "minute": "دقيقة"}
 _busy: set[int] = set()
+_drawing = asyncio.Lock()
 
 
 def step(places: int) -> int:
@@ -44,8 +51,15 @@ def next_change(target: int, now: int, size: int = 60) -> int:
 
 def left_text(left: int) -> str:
     """45 يوم و7 ساعات و12 دقيقة."""
-    parts = ((left // DAY, "day"), (left % DAY // HOUR, "hour"), (left % HOUR // 60, "minute"))
-    return " و".join(count(number, kind) for number, kind in parts if number) or "أقل من دقيقة"
+    return " و".join(count(number, kind) for number, kind in _parts(left) if number) or "أقل من دقيقة"
+
+
+def _parts(left: int) -> tuple[tuple[int, str], ...]:
+    return (left // DAY, "day"), (left % DAY // HOUR, "hour"), (left % HOUR // 60, "minute")
+
+
+def _word(number: int, few: str, many: str) -> str:
+    return few if 3 <= number % 100 <= 10 else many
 
 
 def date_text(target: int) -> str:
@@ -54,18 +68,91 @@ def date_text(target: int) -> str:
     return text if (moment.hour, moment.minute) == (0, 0) else f"{text} · {hour_text(target)}"
 
 
+# كلمة تحت العد، تتبدل كل يوم. (من كم يوم باقي، الكلمات)
+WORDS = (
+    (60, ("كل صفحة اليوم، راحة باچر.", "الطريق طويل، بس إنت ماشي بيه.", "خطوة صغيرة كل يوم توصلك للقمة.",
+          "اللي يبدي من هسه، ما يركض بالأخير.", "درسك اليوم يشكرك عليه إنت مال باچر.")),
+    (20, ("هنا يبين الفرق: كمّل.", "نص التعب صار وراك.", "راجع اللي غلطت بيه، هناك الدرجات.",
+          "لا تقارن نفسك بأحد، قارنها بالبارحة.", "ركّز على الباقي، مو على الفات.")),
+    (3, ("القمة بينت، شد حيلك!", "هاي أيام المراجعة: رتبها زين.", "نام زين، العقل المرتاح يتذكر أكثر.",
+         "كل يوم من هذني بعشرة.")),
+    (0, ("خذ نفس، إنت جاهز.", "تعبك ما يضيع.", "ثق بنفسك، كلنا وياك 🤍")))
+
+
+def word_of(left: int) -> str:
+    days = left // DAY
+    words = next(words for need, words in WORDS if days >= need)
+    return words[days % len(words)]
+
+
 def text_of(row, now: int | None = None) -> str:
+    """الكلام تحت الصورة: هنا الدقايق تتغير، والصورة تتبدل كل يوم."""
+    left = row["target"] - (now or clock.epoch())
+    if left <= 0:
+        note = esc(row["note"]) if row["note"] else "تعبك وصلك لهنا، والباقي سهل 🤍"
+        return rtl("\n".join([f"🎉 <b>{esc(row['title'])}</b>", "", f"<blockquote>⛰ <b>وصل الموعد!</b>\n{note}</blockquote>",
+                              f"🗓 {date_text(row['target'])}"]))
+    clock_line = "   ".join(f"<b>{number}</b> {count(number, kind).split(' ', 1)[1] if number > 2 else WORD[kind]}"
+                            for number, kind in _parts(left))
+    return rtl("\n".join([f"⛰ <b>{esc(row['title'])}</b>", "", "⏳ متبقي", f"<blockquote>{clock_line}</blockquote>", "",
+                          f"💬 {esc(row['note']) if row['note'] else word_of(left)}", f"🗓 {date_text(row['target'])}"]))
+
+
+# ---------------------------------------------------------------- الصورة
+
+def scene(row, now: int | None = None) -> tuple[str, str, str, float]:
+    """(مفتاحها، الرقم، كلمته، شگد مشينا). نفس المفتاح = نفس الصورة، فما تنرسم ولا تنرفع مرتين."""
     now = now or clock.epoch()
     left, whole = row["target"] - now, max(row["target"] - row["began"], 1)
-    note = [f"<blockquote>{esc(row['note'])}</blockquote>"] if row["note"] else []
     if left <= 0:
-        return rtl("\n".join([f"🎉 <b>{esc(row['title'])}</b>", LINE, "⏰ <b>وصل الموعد!</b>",
-                              f"🗓 {date_text(row['target'])}", *note]))
-    lines = [f"⏳ <b>{esc(row['title'])}</b>", LINE, "🔥 متبقي", f"<b>{left_text(left)}</b>",
-             f"{bar(whole - left, whole, 12)} {max(whole - left, 0) * 100 // whole}%", f"🗓 {date_text(row['target'])}"]
-    if left <= DAY:
-        lines.append(f"⏱ {live_tag(row['target'])}")
-    return rtl("\n".join([*lines, *note]))
+        number, unit, rest = "وصل اليوم!", "تعبك وصلك لهنا", 0
+    elif left >= DAY:
+        days = left // DAY
+        number, unit, rest = str(days), _word(days, "أيام", "يوم"), days * DAY
+    elif left >= HOUR:
+        hours = left // HOUR
+        number, unit, rest = str(hours), _word(hours, "ساعات", "ساعة"), hours * HOUR
+    else:
+        number, unit, rest = "آخر ساعة", "خذ نفس، إنت جاهز", HOUR // 2
+    part = 1.0 if left <= 0 else min(max(1 - rest / whole, 0), 0.995)
+    print_of = f"{climb.LOOK}|{row['title']}|{row['target']}|{row['began']}|{number}{unit}"
+    return hashlib.sha256(print_of.encode()).hexdigest()[:16], number, unit, part
+
+
+async def _keep(row_id: int, key: str, message: Message) -> str | None:
+    file_id = message.photo[-1].file_id if message.photo else None
+    if file_id:
+        await db.run("UPDATE countdowns SET pic_key = ?, pic_id = ? WHERE id = ?", key, file_id, row_id)
+    return file_id
+
+
+async def _known(row_id: int, key: str) -> str | None:
+    """رقم الصورة عند تليگرام، إذا انرفعت قبل."""
+    return await db.value("SELECT pic_id FROM countdowns WHERE id = ? AND pic_key = ?", row_id, key)
+
+
+async def _draw(row, now: int | None = None) -> BufferedInputFile:
+    """وحدة بالوقت وبخيط ثاني: البوت يبقى يجاوب والصورة تنرسم."""
+    _, number, unit, part = scene(row, now)
+    async with _drawing:
+        data = await asyncio.to_thread(climb.draw, row["title"], number, unit, part)
+    return BufferedInputFile(data, "countdown.jpg")
+
+
+async def photo(bot: Bot, row) -> str | None:
+    """رقم صورة هاللحظة. إذا جديدة: ترتفع بخاص صاحب العد بدون صوت وتنمسح، ورقمها يبقى يشتغل بكل مكان."""
+    key = scene(row)[0]
+    if known := await _known(row["id"], key):
+        return known
+    try:
+        await turn()
+        sent = await bot.send_photo(row["by_id"], await _draw(row), disable_notification=True)
+        with contextlib.suppress(TelegramAPIError):
+            await bot.delete_message(row["by_id"], sent.message_id)
+    except TelegramAPIError as error:
+        log.warning("صورة العد %s ما انرفعت: %s", row["id"], error)
+        return None
+    return await _keep(row["id"], key, sent)
 
 
 # ---------------------------------------------------------------- الحفظ
@@ -101,14 +188,17 @@ async def send(bot: Bot, row, chat_id: int | str, title: str) -> str | None:
     """ينزّل العد بمكان ويثبته. يرجع سبب الرفض، أو None إذا نزل."""
     if len(await places(row["id"])) >= PLACES:
         return f"وصل العد لحده: {PLACES} مكان."
+    key = scene(row)[0]
     try:
+        media = await _known(row["id"], key) or await _draw(row)
         await turn()
-        sent = await bot.send_message(chat_id, text_of(row), reply_markup=await channel.open_bot(bot))
+        sent = await bot.send_photo(chat_id, media, caption=text_of(row))
     except TelegramAPIError as error:
         log.warning("العد %s ما نزل بـ %s: %s", row["id"], chat_id, error)
-        return "ما گدرت أكتب هناك. خلي البوت أدمن وجرب مرة ثانية."
-    await db.run("INSERT INTO countdown_places (countdown_id, chat_id, message_id, title) VALUES (?, ?, ?, ?)",
-                 row["id"], sent.chat.id, sent.message_id, title)
+        return "ما گدرت أنزل الصورة هناك. خلي البوت أدمن وجرب مرة ثانية."
+    await _keep(row["id"], key, sent)
+    await db.run("INSERT INTO countdown_places (countdown_id, chat_id, message_id, title, pic) VALUES (?, ?, ?, ?, ?)",
+                 row["id"], sent.chat.id, sent.message_id, title, key)
     if row["pin"]:
         with contextlib.suppress(TelegramAPIError):  # التثبيت يحتاج صلاحية، والعد يشتغل بدونه
             await bot.pin_chat_message(sent.chat.id, sent.message_id, disable_notification=True)
@@ -125,17 +215,24 @@ async def keep_inline(row_id: int, inline_id: str) -> None:
 async def take_down(bot: Bot, place) -> None:
     """يشيل العد من مكان. إذا تليگرام ما قبل يحذف (رسالة قديمة)، ينكتب بيها إنه توگف."""
     await db.run("DELETE FROM countdown_places WHERE id = ?", place["id"])
-    try:
+    stopped = "⏹ <b>توگف هالعد التنازلي.</b>"
+    with contextlib.suppress(TelegramAPIError):
         await turn()
-        if place["inline_id"]:
-            await bot.edit_message_text("⏹ <b>توگف هالعد التنازلي.</b>", inline_message_id=place["inline_id"])
-        else:
-            await bot.delete_message(place["chat_id"], place["message_id"])
-    except TelegramAPIError:
         if not place["inline_id"]:
-            with contextlib.suppress(TelegramAPIError):
-                await bot.edit_message_text("⏹ <b>توگف هالعد التنازلي.</b>", chat_id=place["chat_id"],
-                                            message_id=place["message_id"])
+            try:
+                await bot.delete_message(place["chat_id"], place["message_id"])
+                return
+            except TelegramAPIError as error:
+                log.info("رسالة العد ما انحذفت: %s", error)
+        if place["pic"]:
+            await bot.edit_message_caption(caption=stopped, **_where(place))
+        else:
+            await bot.edit_message_text(stopped, **_where(place))
+
+
+def _where(place) -> dict:
+    return {"inline_message_id": place["inline_id"]} if place["inline_id"] else {
+        "chat_id": place["chat_id"], "message_id": place["message_id"]}
 
 
 async def remove(bot: Bot, row_id: int) -> None:
@@ -163,34 +260,57 @@ async def tick(bot: Bot) -> None:
 
 
 async def _refresh(bot: Bot, row, over: bool) -> None:
+    """كل دقيقة يتعدل الكلام بس (طلب صغير). ومن يتغير الرقم الكبير: ترتفع صورة وحدة، وباقي الأماكن تاخذ رقمها."""
     try:
-        text, markup, rows = text_of(row), await channel.open_bot(bot), await places(row["id"])
+        rows = await places(row["id"])
+        if not rows:
+            return
+        key, text = scene(row)[0], text_of(row)
+        media, first = await _known(row["id"], key), None
+        if not media and any(place["pic"] != key for place in rows):
+            fresh = await _draw(row)
+            for place in [one for one in rows if one["chat_id"]][:TRIES]:
+                sent = await _edit(bot, place, text, key, fresh)
+                if isinstance(sent, Message) and (media := await _keep(row["id"], key, sent)):
+                    first = place["id"]
+                    break
+            media = media or await photo(bot, row)
+            rows = [place for place in await places(row["id"]) if place["id"] != first]  # هذا خلص
         for start in range(0, len(rows), BATCH):
-            await asyncio.gather(*(_edit(bot, place, text, markup) for place in rows[start:start + BATCH]))
-        if over:
-            for place in rows:
+            await asyncio.gather(*(_edit(bot, place, text, key, media) for place in rows[start:start + BATCH]))
+        if over and media:
+            for place in await places(row["id"]):
                 if place["chat_id"]:  # التعديل ما يرن: رسالة جديدة تخبرهم إن وصل الموعد
                     with contextlib.suppress(TelegramAPIError):
                         await turn()
-                        await bot.send_message(place["chat_id"], text, reply_markup=markup)
+                        await bot.send_photo(place["chat_id"], media, caption=text)
     finally:
         _busy.discard(row["id"])
 
 
-async def _edit(bot: Bot, place, text: str, markup) -> None:
-    where = {"inline_message_id": place["inline_id"]} if place["inline_id"] else {
-        "chat_id": place["chat_id"], "message_id": place["message_id"]}
+async def _edit(bot: Bot, place, text: str, key: str, media):
+    """يعدل مكان واحد. الرسايل النصية القديمة تتحول لصورة بنفس مكانها."""
+    markup = await channel.open_bot(bot) if place["inline_id"] else None  # تليگرام ما يخلي نعدل المشاركة إذا بدون زر
     try:
         await turn()
-        await bot.edit_message_text(text, **where, reply_markup=markup)
+        if place["pic"] == key:
+            return await bot.edit_message_caption(caption=text, **_where(place), reply_markup=markup)
+        if not media:
+            return None
+        sent = await bot.edit_message_media(InputMediaPhoto(media=media, caption=text), **_where(place), reply_markup=markup)
+        await db.run("UPDATE countdown_places SET pic = ? WHERE id = ?", key, place["id"])
+        return sent
     except TelegramRetryAfter:
-        pass  # المكان مزدحم: التحديث الجاي يلحگ
+        return None  # المكان مزدحم: التحديث الجاي يلحگ
     except TelegramAPIError as error:
         reason = str(error).lower()
         if isinstance(error, TelegramForbiddenError) or "not found" in reason or "message_id_invalid" in reason:
             await db.run("DELETE FROM countdown_places WHERE id = ?", place["id"])
+        elif "identifier" in reason:  # رقم الصورة ما يشتغل (توكن جديد مثلاً): تنرسم من جديد
+            await db.run("UPDATE countdowns SET pic_id = NULL WHERE id = ?", place["countdown_id"])
         elif "not modified" not in reason:
             log.warning("العد %s ما تحدث: %s", place["countdown_id"], error)
+        return None
 
 
 async def tidy() -> None:

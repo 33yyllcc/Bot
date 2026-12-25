@@ -104,7 +104,7 @@ class FakeTelegram(BaseSession):
             raise TelegramBadRequest(method=method, message=f"Bad Request: {reason}")
 
         text = getattr(method, "text", None) if name in ("SendMessage", "EditMessageText") else getattr(
-            method, "caption", None)
+            method, "caption", None) if name != "EditMessageMedia" else method.media.caption
         if name in ("SendMessage", "EditMessageText"):
             if not (text or "").strip():
                 refuse("message text is empty")
@@ -139,10 +139,13 @@ class FakeTelegram(BaseSession):
             self.inline_answers.append(method)
             for result in method.results:
                 colours_of(result.reply_markup)
-                if problem := html_problem(result.input_message_content.message_text):
+                content = getattr(result, "input_message_content", None)
+                if problem := html_problem(content.message_text if content else result.caption):
                     refuse(problem)
             return True
-        if name == "EditMessageText" and method.inline_message_id:
+        if name.startswith("EditMessage") and method.inline_message_id:
+            if name == "EditMessageMedia" and not isinstance(method.media.media, str):
+                refuse("a new file can't be uploaded")
             if self.inline.get(method.inline_message_id) == (text, markup):
                 refuse("message is not modified")
             if method.inline_message_id not in self.inline:
@@ -239,11 +242,12 @@ class FakeTelegram(BaseSession):
                 refuse("message to edit not found")
             if name == "EditMessageReplyMarkup":
                 text = old.text if old.text is not None else old.caption
-            elif (old.text is None) == (name == "EditMessageText"):
+            elif name != "EditMessageMedia" and (old.text is None) == (name == "EditMessageText"):
                 refuse("there is no text in the message to edit")
             if (old.text if old.text is not None else old.caption) == text and old.reply_markup == markup:
                 refuse("message is not modified")
-            message_id, name = method.message_id, "SendMessage" if old.text is not None else "SendPhoto"
+            message_id = method.message_id
+            name = "SendMessage" if old.text is not None and name != "EditMessageMedia" else "SendPhoto"
         else:
             message_id = next(self.ids)
         media = None if name == "SendMessage" else name
@@ -251,6 +255,8 @@ class FakeTelegram(BaseSession):
                  else t.Chat(id=chat_id, type="private"))
         message = t.Message(message_id=message_id, date=datetime.now(UTC), chat=where, reply_markup=markup,
                             from_user=BOT_USER, text=None if media else text, caption=(text or "") if media else None,
+                            photo=[t.PhotoSize(file_id=f"P{message_id}", file_unique_id="u", width=9, height=9)]
+                            if name == "SendPhoto" else None,
                             poll=self._poll(method, message_id) if name == "SendPoll" else None).as_(bot)
         chat[message_id] = message
         if getattr(method, "message_effect_id", None):

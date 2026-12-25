@@ -172,6 +172,8 @@ NEW_COLUMNS = {
     },
     "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0", "goal": "INTEGER DEFAULT 0",
                       "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
+    "main.countdowns": {"pic_key": "TEXT", "pic_id": "TEXT"},
+    "main.countdown_places": {"pic": "TEXT"},
     "main.broadcasts": {"options": "TEXT", "at": "INTEGER DEFAULT 0"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {

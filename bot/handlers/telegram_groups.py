@@ -21,6 +21,7 @@ from aiogram.types import (
     ChosenInlineResult,
     InlineQuery,
     InlineQueryResultArticle,
+    InlineQueryResultCachedPhoto,
     InlineQueryResultsButton,
     InputTextMessageContent,
     Message,
@@ -446,10 +447,10 @@ async def found(query: InlineQuery, bot: Bot) -> None:
     results, seen = [], set()
     if (match := re.fullmatch(r"cd_(\d{1,9})", asked)) and await people.role_of(user_id) in (people.FOUNDER, people.OWNER):
         wanted, row = [], await countdowns.get(int(match[1]))
-        if row and not row["done"]:
-            results.append(InlineQueryResultArticle(
-                id=f"cd:{row['id']}", title=f"⏳ {row['title']}", description="اضغط حتى ينزل العد هنا ويتجدد وحده",
-                input_message_content=InputTextMessageContent(message_text=countdowns.text_of(row)),
+        if row and not row["done"] and (picture := await countdowns.photo(bot, row)):
+            results.append(InlineQueryResultCachedPhoto(
+                id=f"cd:{row['id']}", photo_file_id=picture, title=f"⏳ {row['title']}",
+                description="اضغط حتى ينزل العد هنا ويتجدد وحده", caption=countdowns.text_of(row),
                 reply_markup=await channel.open_bot(bot)))
     for room in wanted:
         if not room or room["id"] in seen or room["phase"] in rooms.OVER or room["kind"] == "library":

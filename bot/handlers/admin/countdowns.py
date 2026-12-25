@@ -39,7 +39,7 @@ async def menu(call: CallbackQuery) -> None:
             lines.append(f"• <b>{esc(row['title'])}</b>\n     متبقي {countdowns.left_text(row['target'] - now)} · "
                          + (f"نازل بـ {places} مكان" if places else "بعد ما نزل بمكان"))
     else:
-        lines.append("حدد موعد، والبوت ينزّل عد تنازلي بكروباتك وقنواتك، ويتجدد وحده لحد ما يوصل اليوم.")
+        lines.append("حدد موعد، والبوت ينزّل صورة حية بكروباتك وقنواتك: طالب يصعد الجبل كل يوم، ويوصل القمة بيوم الموعد.")
     exam = store.get("exam_date")
     known = {row["title"] for row in rows}
     await show(call, "\n".join(lines), kb(
@@ -101,15 +101,16 @@ async def open_one(event, row_id: int) -> None:
         await menu(event)
         return
     places, pin = await countdowns.places(row_id), row["pin"]
+    picture = await countdowns.photo(event.bot, row)
     lines = [countdowns.text_of(row), LINE]
     if places:
         lines.append(f"📍 <b>نازل بـ {len(places)} مكان</b>")
-        lines += [f"• {esc(place['title'])}" for place in places[:10]]
-        if len(places) > 10:
-            lines.append(f"• وبعد {len(places) - 10}")
+        lines += [f"• {esc(place['title'])}" for place in places[:5]]
+        if len(places) > 5:
+            lines.append(f"• وبعد {len(places) - 5}")
     else:
         lines.append("📍 بعد ما نزل بمكان. وجّهه من الزر 👇")
-    lines += ["", "<i>هيج يطلع بالكروب. يتجدد وحده كل دقيقة لحد الموعد.</i>"]
+    lines += ["", "<i>هيج يطلع بالكروب. الدقايق تتجدد وحدها، والطالب يصعد الجبل كل يوم.</i>"]
     live = not row["done"]
     await show(event, "\n".join(lines), kb(
         btn("📍 وجّهه لكروب أو قناة", f"cd_where_{row_id}_0") if live else None,
@@ -117,7 +118,7 @@ async def open_one(event, row_id: int) -> None:
         [btn("✏️ الاسم", f"cd_rename_{row_id}"), btn("🗓 الموعد", f"cd_redate_{row_id}")] if live else None,
         [btn("💬 كلام تحته", f"cd_note_{row_id}"),
          btn("📌 التثبيت: شغّال" if pin else "📌 التثبيت: طافي", f"cd_pin_{row_id}")] if live else None,
-        btn("🗑 احذف العد", f"cd_del_{row_id}", RED), back("cd_menu")))
+        btn("🗑 احذف العد", f"cd_del_{row_id}", RED), back("cd_menu")), photo=picture)
 
 
 @router.callback_query(F.data.regexp(r"^cd_open_\d+$"))

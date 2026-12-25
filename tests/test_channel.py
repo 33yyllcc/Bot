@@ -6,7 +6,7 @@ import re
 import pytest
 from aiogram import types as t
 
-from bot import channel, clock, countdowns, points, reports, rooms, scheduler, updates
+from bot import channel, climb, clock, countdowns, points, reports, rooms, scheduler, updates
 from bot.database import db
 from bot.store import store
 from tests.conftest import Group, seen
@@ -210,6 +210,15 @@ def test_days_hours_and_minutes():
     assert [countdowns.step(n) for n in (0, 1, 120, 121, 300)] == [60, 60, 60, 120, 180]
 
 
+def shown(place) -> str:
+    """الكلام تحت آخر صورة."""
+    return seen(place.messages[-1].caption or "")
+
+
+def used(world, name: str) -> list:
+    return [call for call in world.tg.calls if type(call).__name__ == name]
+
+
 async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     group = world.group()
     await group.joined(founder)
@@ -221,21 +230,29 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     await founder.say("01/01/2020")
     assert "موعد جاي" in founder.screen
     await founder.say(day.strftime("%d/%m/%Y %H:%M"))
-    assert "الدورة &lt;الجديدة&gt;" in founder.screen and "متبقي\n<b>5 أيام" in founder.screen
+    assert "⛰ <b>الدورة &lt;الجديدة&gt;" in founder.screen and "<b>5</b> أيام   <b>0</b> ساعة" in founder.screen
+    assert founder.messages[-1].photo and len(used(world, "SendPhoto")) == 2  # انرفعت مرة، وانعرضت برقمها
     await founder.tap("وجّهه لكروب أو قناة")
     await founder.tap("كروب السادس")
     await founder.tap("📢 القناة")
     assert [b.text for b in founder.buttons()][:2] == ["✅ القناة", "✅ كروب السادس"]
-    assert "⏳ <b>الدورة" in group.screen and "⏳ <b>الدورة" in linked.screen
-    first, edits = group.screen, lambda: sum(type(call).__name__ == "EditMessageText" for call in world.tg.calls)
-    quiet = edits()
+    assert "الدورة" in shown(group) and "الدورة" in shown(linked)
+    assert not group.messages[-1].reply_markup  # صورة وكلامها، بدون زر
+    drawn = [call for call in used(world, "SendPhoto") if not isinstance(call.photo, str)]
+    assert len(drawn) == 1  # رسمة وحدة لكل الأماكن
     await countdowns.tick(world.bot)
     await world.settle()
-    assert edits() == quiet  # الرقم ما تغير: ولا طلب
+    assert not used(world, "EditMessageCaption") and not used(world, "EditMessageMedia")  # ما تغير شي: ولا طلب
     hands(1)
     await countdowns.tick(world.bot)
     await world.settle()
-    assert group.screen != first and edits() == quiet + 2 and "4 أيام و23 ساعة و59 دقيقة" in group.screen
+    assert "<b>4</b> أيام   <b>23</b> ساعة   <b>59</b> دقيقة" in shown(group) and shown(group) == shown(linked)
+    media = [call.media.media for call in used(world, "EditMessageMedia")]
+    assert len(media) == 2 and sum(not isinstance(one, str) for one in media) == 1  # صورة اليوم الجديد انرفعت مرة
+    hands(1)
+    await countdowns.tick(world.bot)
+    await world.settle()
+    assert len(used(world, "EditMessageMedia")) == 2 and len(used(world, "EditMessageCaption")) == 2  # الدقيقة: كلام بس
     row = (await countdowns.running())[0]
     await founder.press(f"cd_put_{row['id']}_{HOME}_0")
     assert not linked.messages and "شلته" in founder.alerts[-1]
@@ -243,7 +260,7 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     before = len(group.messages)
     await countdowns.tick(world.bot)
     await world.settle()
-    assert "وصل الموعد" in group.screen and len(group.messages) == before + 1
+    assert "وصل الموعد" in shown(group) and len(group.messages) == before + 1 and group.messages[-1].photo
     await countdowns.tick(world.bot)
     await world.settle()
     assert len(group.messages) == before + 1 and await countdowns.running() == []
@@ -256,7 +273,7 @@ async def test_changes_and_delete_reach_every_place(world, founder, linked):
     await founder.say("شدوا حيلكم")
     await countdowns.tick(world.bot)
     await world.settle()
-    assert "شدوا حيلكم" in linked.screen
+    assert "شدوا حيلكم" in shown(linked)
     await founder.press(f"cd_open_{row_id}")
     await founder.tap("احذف العد")
     await founder.tap("إي، احذفه")
@@ -273,11 +290,36 @@ async def test_a_deleted_message_drops_its_place(world, founder, linked):
     assert not await countdowns.places(row_id)
 
 
+async def test_an_old_text_countdown_becomes_a_picture(world, founder, linked):
+    row_id = await countdowns.create("الوزاري", clock.epoch() + 100 * countdowns.DAY, 1)
+    old = await world.bot.send_message(HOME, "⏳ عد قديم")
+    await db.run("INSERT INTO countdown_places (countdown_id, chat_id, message_id, title) VALUES (?, ?, ?, 'القناة')",
+                 row_id, HOME, old.message_id)
+    await db.run("UPDATE countdowns SET next_at = 0")
+    await countdowns.tick(world.bot)
+    await world.settle()
+    assert len(linked.messages) == 1 and linked.messages[0].photo and "الوزاري" in shown(linked)
+
+
+def test_the_student_climbs_and_the_picture_changes_with_the_number():
+    row = {"title": "الوزاري", "target": 1_800_000_000, "began": 1_800_000_000 - 100 * countdowns.DAY}
+    at = [countdowns.scene(row, row["target"] - left) for left in (
+        99 * countdowns.DAY, 50 * countdowns.DAY + 7200, 50 * countdowns.DAY + 60, 7200, 90, 0)]
+    assert [one[1] for one in at] == ["99", "50", "50", "2", "آخر ساعة", "وصل اليوم!"]
+    assert at[1][0] == at[2][0] and len({one[0] for one in at}) == 5
+    assert [one[3] for one in at] == sorted(one[3] for one in at) and at[-1][3] == 1 and at[-2][3] < 1
+
+
+@pytest.mark.parametrize("title", ["الوزاري", "English 2027", "🎓", "اسم طويل " * 9])
+def test_any_title_can_be_drawn(title):
+    assert climb.draw(title, "45", "يوم", 0.4)[:2] == b"\xff\xd8"
+
+
 async def test_exam_day_button(world, founder):
     store.set(exam_date=clock.day(90))
     await founder.press("cd_menu")
     await founder.tap("يوم الوزاري")
-    assert "الامتحانات الوزارية" in founder.screen and "8:00 ص" in founder.screen
+    assert "الامتحانات الوزارية" in founder.screen and "8:00 ص" in founder.screen and founder.messages[-1].photo
 
 
 async def test_students_do_not_reach_these_pages(world, ali):
@@ -297,6 +339,7 @@ async def test_share_to_any_chat_is_for_owners_and_stays_alive(world, founder, a
     for phone in (ali, founder):
         await world.feed(inline_query=t.InlineQuery(id="1", from_user=phone.user, query=f"cd_{row_id}", offset=""))
     ids = [[result.id for result in answer.results] for answer in world.tg.inline_answers[-2:]]
+    assert world.tg.inline_answers[-1].results[0].photo_file_id
     assert f"cd:{row_id}" not in ids[0] and ids[1][0] == f"cd:{row_id}"
     world.tg.inline["I1"] = ("", None)
     await world.feed(chosen_inline_result=t.ChosenInlineResult(
@@ -304,4 +347,4 @@ async def test_share_to_any_chat_is_for_owners_and_stays_alive(world, founder, a
     hands(61)
     await countdowns.tick(world.bot)
     await world.settle()
-    assert "متبقي\n‏<b>4 أيام و22 ساعة و59 دقيقة" in world.tg.inline["I1"][0]
+    assert "<b>4</b> أيام   <b>22</b> ساعة   <b>59</b> دقيقة" in world.tg.inline["I1"][0]
