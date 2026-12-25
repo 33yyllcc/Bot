@@ -31,7 +31,7 @@ def ready() -> None:
 
 
 def setup() -> None:
-    print(f"\n{LINE}\n🏛  بيت السادس: التجهيز\n{LINE}")
+    print(f"\n{LINE}\n🎒  جنطة السادس الاعدادي: التجهيز\n{LINE}")
     try:
         values = asyncio.run(_ask_all())
     except (KeyboardInterrupt, EOFError):

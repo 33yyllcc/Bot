@@ -70,7 +70,7 @@ async def display(call: CallbackQuery, question, user, effect: str | None = None
         text += f"\n💡 {esc(question['why'])}\n"
     text += f"\n👥 جاوبه {count(stats['everyone'], 'student')}، والصح {round(100 * stats['good'] / stats['everyone'])}%"
     url = await invites.link(call.bot, user["user_id"], "d")
-    dare = link("📤 تحدَّ ربعك بسؤال اليوم", invites.share(url, "سؤال اليوم ببيت السادس ⭐ تعرف جوابه؟"))
+    dare = link("📤 تحدَّ ربعك بسؤال اليوم", invites.share(url, "سؤال اليوم بجنطة السادس الاعدادي ⭐ تعرف جوابه؟"))
     await show(call, text, kb(dare, [btn("🏆 الأوائل", "leaderboard"), HOME]), stay=True, effect=effect,
                photo=question["photo"] if effect else None)
 

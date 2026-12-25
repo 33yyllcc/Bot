@@ -18,7 +18,7 @@ HOME = -1001
 async def place(world):
     """قناة البوت أدمن بيها."""
     world.tg.members[str(HOME)] = {1, 10}
-    return Group(world, HOME, "قناة بيت السادس", {999})
+    return Group(world, HOME, "قناة جنطة السادس الاعدادي", {999})
 
 
 @pytest.fixture
@@ -142,7 +142,8 @@ async def test_a_post_by_hand_now_and_later(world, founder, linked, hands):
     await founder.tap("شوفه قبل")
     assert "هيج يطلع" in founder.screen and not linked.messages
     await founder.tap("انشره هسه")
-    assert "نزل المنشور" in founder.screen and len(linked.messages) == 1 and "ادخل بيت السادس" in linked.buttons()[0]
+    assert "نزل المنشور" in founder.screen and len(linked.messages) == 1
+    assert "ادخل جنطة السادس الاعدادي" in linked.buttons()[0]
     assert "PinChatMessage" in [type(call).__name__ for call in world.tg.calls]
     await founder.tap("منشور ثاني")
     await founder.say("ينزل بعدين")

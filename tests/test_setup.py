@@ -33,7 +33,7 @@ class FakeBot:
     async def me(self):
         if self.token != TOKEN:
             raise TelegramUnauthorizedError(GetMe(), "Unauthorized")
-        return SimpleNamespace(username="bait_bot", first_name="بيت السادس")
+        return SimpleNamespace(username="bait_bot", first_name="جنطة السادس الاعدادي")
 
     async def get_updates(self, offset=None, timeout=0, allowed_updates=None):
         if self.busy:

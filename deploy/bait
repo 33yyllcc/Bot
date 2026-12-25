@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bait: إدارة بوت بيت السادس من السيرفر
+# bait: إدارة بوت جنطة السادس الاعدادي من السيرفر
 set -euo pipefail
 
 APP=/opt/bait-alsades/app
@@ -80,7 +80,7 @@ case "${1:-}" in
     systemctl start bait && echo "✅ البوت يشتغل" ;;
   *)
     cat <<'HELP'
-🏛 بيت السادس
+🎒 جنطة السادس الاعدادي
 
   bait status          يشتغل؟
   bait logs            السجل مباشر (Ctrl+C يطلعك)

@@ -28,8 +28,9 @@ from bot.ui import Painted
 
 FOUNDER = 1
 TAGS = {"b", "i", "u", "s", "code", "pre", "a", "blockquote", "tg-spoiler", "tg-time"}
-BOT_USER = t.User(id=999, is_bot=True, first_name="بيت السادس", username="bait_test_bot")
-BOT_INFO = {"id": 999, "is_bot": True, "first_name": "بيت السادس", "username": "bait_test_bot", "can_join_groups": True,
+BOT_USER = t.User(id=999, is_bot=True, first_name="جنطة السادس الاعدادي", username="bait_test_bot")
+BOT_INFO = {"id": 999, "is_bot": True, "first_name": "جنطة السادس الاعدادي", "username": "bait_test_bot",
+            "can_join_groups": True,
             "can_read_all_group_messages": True, "supports_inline_queries": True, "supports_guest_queries": False,
             "needs_inline_query_location": False, "can_connect_to_business": False, "has_main_web_app": False,
             "has_topics_enabled": False, "allows_users_to_create_topics": False, "has_topic_sidebar": False,

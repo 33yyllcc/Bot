@@ -272,7 +272,7 @@ async def finish(call: CallbackQuery, state: FSMContext) -> None:
             lines.append(line)
         url = await invites.link(bot, call.from_user.id, "q", data["quiz"])
         dare = link("⚔️ تحدَّ صديقك بهالامتحان", invites.share(
-            url, f"جبت {score} من {total} بـ«{data['name']}» ببيت السادس. تگدر تغلبني؟ 😏"))
+            url, f"جبت {score} من {total} بـ«{data['name']}» بجنطة السادس الاعدادي. تگدر تغلبني؟ 😏"))
     lines += ["", verdict(share) if done else "✖️ <b>أنهيت الامتحان قبل ما يخلص.</b>"]
     if data["wrong"] and data.get("kind") != "mistakes":
         lines.append("<i>أخطائك انحفظت بـ 🧠 أخطائي، ونراجعها سوا لحد ما تحفظها.</i>")

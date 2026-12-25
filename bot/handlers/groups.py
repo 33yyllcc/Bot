@@ -1,18 +1,18 @@
 """المجموعة الدراسية بالبوت: إنشاء، انضمام بموافقة صاحبها، سشن إلها، وترتيب الربع."""
 
-from urllib.parse import quote
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, groups, people, rooms
+from bot import clock, groups, invites, people, rooms
 from bot.broadcaster import in_background, send_paced
 from bot.database import db
 from bot.handlers.buddy import card
 from bot.handlers.rooms import enter, share_screen
 from bot.room_board import plan_text
+from bot.texts import BRAND
 from bot.ui import (
     HOME,
     RED,
@@ -92,7 +92,7 @@ async def screen(event, bot: Bot, user_id: int) -> None:
     await show(event, rtl("\n".join(lines)), kb(
         btn("✅ أدخل السشن الشغّال", f"rp_in_{running['code']}") if running
         else btn("🚀 سشن للمجموعة", "gs_new"),
-        link("📤 ادعي ربعك", f"https://t.me/share/url?url={quote(url)}&text={quote('انضم لمجموعتنا ببيت السادس 📚')}"),
+        link("📤 ادعي ربعك", invites.share(url, f"انضم لمجموعتنا بـ{BRAND} 📚")),
         [btn("👤 الأعضاء", "group_people"), btn("✏️ الاسم", "group_rename") if owner else None],
         btn("🚪 أطلع من المجموعة", "group_leave", RED), back("partner_menu")))
 

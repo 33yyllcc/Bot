@@ -1,15 +1,15 @@
 """الشريك الدراسي: طلب، موافقة، وملف مشترك."""
 
 from datetime import date
-from urllib.parse import quote
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, groups, people, points
+from bot import clock, groups, invites, people, points
 from bot.database import db
+from bot.texts import BRAND
 from bot.ui import (
     HOME,
     RED,
@@ -46,7 +46,7 @@ class Buddy(StatesGroup):
 async def share_button(bot: Bot, user_id: int):
     me = await bot.me()
     url = f"https://t.me/{me.username}?start=b_{await people.invite_code(user_id)}"
-    return link("📤 دز دعوة لصديقك", f"https://t.me/share/url?url={quote(url)}&text={quote('تعال ندرس سوا ببيت السادس 📚')}")
+    return link("📤 دز دعوة لصديقك", invites.share(url, f"تعال ندرس سوا بـ{BRAND} 📚"))
 
 
 @router.callback_query(F.data == "partner_menu")
