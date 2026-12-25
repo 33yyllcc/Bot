@@ -200,12 +200,13 @@ async def test_a_refusing_channel_tells_the_founder(world, founder, linked):
 
 # ---------------------------------------------------------------- العد التنازلي
 
-def test_when_the_number_changes():
+def test_days_hours_and_minutes():
     target = 100 * countdowns.DAY
-    for left, wait in ((40 * countdowns.DAY + 5, 5), (3 * countdowns.DAY, 3600), (7201, 1), (3600, 60), (59, 59)):
-        assert countdowns.next_change(target, target - left) - (target - left) == wait, left
-    assert countdowns.left_text(3 * countdowns.DAY + 7200) == "3 أيام وساعتين"
+    for left, wait in ((40 * countdowns.DAY + 5, 5), (3600, 60), (59, 59), (61, 1)):
+        assert countdowns.next_change(target, target - left) == target - left + wait, left
+    assert countdowns.left_text(45 * countdowns.DAY + 7 * 3600 + 12 * 60 + 9) == "45 يوم و7 ساعات و12 دقيقة"
     assert countdowns.left_text(3660) == "ساعة وحدة ودقيقة وحدة" and countdowns.left_text(30) == "أقل من دقيقة"
+    assert [countdowns.step(n) for n in (0, 1, 120, 121, 300)] == [60, 60, 60, 120, 180]
 
 
 async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
@@ -219,7 +220,7 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     await founder.say("01/01/2020")
     assert "موعد جاي" in founder.screen
     await founder.say(day.strftime("%d/%m/%Y %H:%M"))
-    assert "الدورة &lt;الجديدة&gt;" in founder.screen and "باقي <b>5 أيام" in founder.screen
+    assert "الدورة &lt;الجديدة&gt;" in founder.screen and "متبقي\n<b>5 أيام" in founder.screen
     await founder.tap("وجّهه لكروب أو قناة")
     await founder.tap("كروب السادس")
     await founder.tap("📢 القناة")
@@ -230,10 +231,10 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     await countdowns.tick(world.bot)
     await world.settle()
     assert edits() == quiet  # الرقم ما تغير: ولا طلب
-    hands(61)
+    hands(1)
     await countdowns.tick(world.bot)
     await world.settle()
-    assert group.screen != first and edits() == quiet + 2
+    assert group.screen != first and edits() == quiet + 2 and "4 أيام و23 ساعة و59 دقيقة" in group.screen
     row = (await countdowns.running())[0]
     await founder.press(f"cd_put_{row['id']}_{HOME}_0")
     assert not linked.messages and "شلته" in founder.alerts[-1]
@@ -302,4 +303,4 @@ async def test_share_to_any_chat_is_for_owners_and_stays_alive(world, founder, a
     hands(61)
     await countdowns.tick(world.bot)
     await world.settle()
-    assert "باقي <b>4 أيام و22 ساعة" in world.tg.inline["I1"][0]
+    assert "متبقي\n‏<b>4 أيام و22 ساعة و59 دقيقة" in world.tg.inline["I1"][0]

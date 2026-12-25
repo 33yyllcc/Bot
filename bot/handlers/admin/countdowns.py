@@ -36,7 +36,7 @@ async def menu(call: CallbackQuery) -> None:
         now = clock.epoch()
         for row in rows:
             places = len(await countdowns.places(row["id"]))
-            lines.append(f"• <b>{esc(row['title'])}</b>\n     باقي {countdowns.left_text(row['target'] - now)} · "
+            lines.append(f"• <b>{esc(row['title'])}</b>\n     متبقي {countdowns.left_text(row['target'] - now)} · "
                          + (f"نازل بـ {places} مكان" if places else "بعد ما نزل بمكان"))
     else:
         lines.append("حدد موعد، والبوت ينزّل عد تنازلي بكروباتك وقنواتك، ويتجدد وحده لحد ما يوصل اليوم.")
@@ -109,7 +109,7 @@ async def open_one(event, row_id: int) -> None:
             lines.append(f"• وبعد {len(places) - 10}")
     else:
         lines.append("📍 بعد ما نزل بمكان. وجّهه من الزر 👇")
-    lines += ["", "<i>هيج يطلع بالكروب. يتجدد وحده: كل يوم، وبآخر شهر كل ساعة، وآخر يوم كل 5 دقايق.</i>"]
+    lines += ["", "<i>هيج يطلع بالكروب. يتجدد وحده كل دقيقة لحد الموعد.</i>"]
     live = not row["done"]
     await show(event, "\n".join(lines), kb(
         btn("📍 وجّهه لكروب أو قناة", f"cd_where_{row_id}_0") if live else None,

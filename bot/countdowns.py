@@ -1,8 +1,8 @@
 """العد التنازلي: رسالة تنزل بكروبات وقنوات، وتتعدل بمكانها لحد ما يوصل الموعد.
 
 حتى ما يصير ضغط على السيرفر ولا على تليگرام:
-- كل عد محفوظ إله «التحديث الجاي» (next_at) بالدقيقة اللي الرقم يتغير بيها، فالبوت يسأل سؤال واحد خفيف وبس.
-- كل ما الموعد أبعد، التحديث أبطأ: أكثر من شهر = مرة باليوم، أيام = كل ساعة، آخر يوم = كل 5 دقايق، آخر ساعة = كل دقيقة.
+- كل عد محفوظ إله «التحديث الجاي» (next_at) باللحظة اللي الدقيقة تتبدل بيها، فالبوت يسأل سؤال واحد خفيف وبس.
+- الرسالة تتعدل كل دقيقة. وإذا الأماكن عبرت 120 (كل العدود سوا)، كل دقيقتين، وهكذا: التعديلات ما تعبر 120 بالدقيقة.
 - نص واحد ينحسب لكل الأماكن، والتعديلات تمشي بدور الإرسال العام (20 بالثانية) وبدفعات صغيرة، فالسشنات ما تتأخر.
 - المكان اللي انحذفت رسالته أو انطرد البوت منه ينشال وحده.
 """
@@ -27,30 +27,25 @@ MONTH = 30 * DAY
 MOST = 20  # عد شغّال بنفس الوقت
 PLACES = 300  # مكان لكل عد
 BATCH = 10
+A_MINUTE = 120  # تعديل بالدقيقة لكل العدود سوا. حد الإرسال العام 1200
 _busy: set[int] = set()
 
 
-def step(left: int) -> int:
-    """كل كم ثانية يتغير الرقم اللي يبين."""
-    return DAY if left > MONTH else HOUR if left > DAY else 300 if left > HOUR else 60
+def step(places: int) -> int:
+    """كل كم ثانية تتعدل الرسايل: كل دقيقة، وإذا الأماكن كثرت هواية تبطأ شوية حتى تليگرام ما يزعل."""
+    return 60 * max(-(-places // A_MINUTE), 1)
 
 
-def next_change(target: int, now: int) -> int:
-    """اللحظة الجاية اللي يتغير بيها الرقم."""
+def next_change(target: int, now: int, size: int = 60) -> int:
+    """اللحظة الجاية اللي تتبدل بيها الدقايق. آخر وحدة هي الموعد نفسه."""
     left = target - now
-    size = step(left)
     return target - (left - 1) // size * size if left > 0 else now
 
 
 def left_text(left: int) -> str:
-    if left > MONTH:
-        return count(left // DAY, "day")
-    days, hours, minutes = left // DAY, left % DAY // HOUR, left % HOUR // 60
-    if left >= DAY:
-        parts = [count(days, "day"), count(hours, "hour") if hours else ""]
-    else:
-        parts = [count(hours, "hour") if hours else "", count(minutes, "minute") if minutes else ""]
-    return " و".join(part for part in parts if part) or "أقل من دقيقة"
+    """45 يوم و7 ساعات و12 دقيقة."""
+    parts = ((left // DAY, "day"), (left % DAY // HOUR, "hour"), (left % HOUR // 60, "minute"))
+    return " و".join(count(number, kind) for number, kind in parts if number) or "أقل من دقيقة"
 
 
 def date_text(target: int) -> str:
@@ -66,7 +61,7 @@ def text_of(row, now: int | None = None) -> str:
     if left <= 0:
         return rtl("\n".join([f"🎉 <b>{esc(row['title'])}</b>", LINE, "⏰ <b>وصل الموعد!</b>",
                               f"🗓 {date_text(row['target'])}", *note]))
-    lines = [f"⏳ <b>{esc(row['title'])}</b>", LINE, f"🔥 باقي <b>{left_text(left)}</b>",
+    lines = [f"⏳ <b>{esc(row['title'])}</b>", LINE, "🔥 متبقي", f"<b>{left_text(left)}</b>",
              f"{bar(whole - left, whole, 12)} {max(whole - left, 0) * 100 // whole}%", f"🗓 {date_text(row['target'])}"]
     if left <= DAY:
         lines.append(f"⏱ {live_tag(row['target'])}")
@@ -154,12 +149,15 @@ async def remove(bot: Bot, row_id: int) -> None:
 
 async def tick(bot: Bot) -> None:
     now = clock.epoch()
-    for row in await db.all("SELECT * FROM countdowns WHERE done = 0 AND next_at <= ?", now):
+    due = await db.all("SELECT * FROM countdowns WHERE done = 0 AND next_at <= ?", now)
+    size = step(await db.value("""SELECT COUNT(*) FROM countdown_places p JOIN countdowns c ON c.id = p.countdown_id
+                                  WHERE c.done = 0""")) if due else 60
+    for row in due:
         if row["id"] in _busy:
             continue  # الدورة اللي قبلها بعدها تمشي: ما تتراكم وحدة فوگ الثانية
         _busy.add(row["id"])
         over = row["target"] <= now
-        await db.run("UPDATE countdowns SET next_at = ?, done = ? WHERE id = ?", next_change(row["target"], now),
+        await db.run("UPDATE countdowns SET next_at = ?, done = ? WHERE id = ?", next_change(row["target"], now, size),
                      int(over), row["id"])
         in_background(_refresh(bot, row, over))
 

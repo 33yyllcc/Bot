@@ -281,6 +281,7 @@ async def migrate() -> None:
         if old_users:
             await _upgrade_users()
         await shelf.adopt()
+        await db.run("UPDATE countdowns SET next_at = 0 WHERE done = 0")  # يتجدد أول ما يشتغل البوت
         await db.run(f"PRAGMA exams.user_version = {VERSION}")
         await db.run(f"PRAGMA main.user_version = {VERSION}")
     if store.get("format") != "html":
