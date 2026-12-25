@@ -6,28 +6,23 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, invites, membership, people, points, screens
+from bot import birth, invites, membership, people, points, screens
 from bot.database import db
-from bot.ui import SHAKE, age_on, btn, date_in, esc, kb, person_name, react, short_name, show, toast
+from bot.ui import SHAKE, btn, esc, kb, person_name, react, short_name, show, toast
 
 router = Router()
 
 DIRECT = ("s_", "c_", "k_", "m_", "f_")  # سشن، تحكمه، إعدادات كروب، قسم، بطاقات: تنفتح شاشتها بدل القائمة
 LINKS = ("b_", "g_", "q_", "d_", *DIRECT)
-AGES = (10, 70)
 BAD_NAME = "⚠️ اكتب اسمك من كلمتين إلى خمس، حروف بس.\nمثال: <i>علي حسين كريم</i>"
-BAD_DATE = "⚠️ التاريخ مو واضح. اكتبه يوم/شهر/سنة، مثال: <code>15/08/2008</code>"
+BAD_DATE = ("⚠️ ما عرفتها. اكتب اليوم والشهر والسنة، شلون ما تريد:\n"
+            "<code>15/8/2008</code>\n<code>2008-8-15</code>\n<code>15 آب 2008</code>")
 
 
 class Register(StatesGroup):
     name = State()
     born = State()
     board = State()
-
-
-def birth_date(text: str):
-    born = date_in(text)
-    return born if born and AGES[0] <= age_on(born, clock.today()) <= AGES[1] else None
 
 
 async def enter(event, bot: Bot, user, role: str | None, effect: str | None = None, checked: bool = False) -> None:
@@ -120,19 +115,22 @@ async def got_name(message: Message, state: FSMContext) -> None:
     await state.set_state(Register.born)
     await message.answer(
         f"هلا <b>{esc(short_name(name))}</b> 👋 (2 من 3)\n\n"
-        "شوكت مواليدك؟ اكتبها يوم/شهر/سنة، مثال: <code>15/08/2008</code>")
+        "شوكت مواليدك؟ اليوم والشهر والسنة، اكتبها شلون ما تريد.\nمثال: <code>15/8/2008</code>")
 
 
+@router.message(Register.board, F.text, ~F.text.startswith("/"))  # شافها غلط فكتبها من جديد
 @router.message(Register.born, F.text)
 async def got_birth(message: Message, state: FSMContext) -> None:
-    born = birth_date(message.text)
+    born = birth.read(message.text)
     if not born:
-        await message.answer(BAD_DATE)
+        chose = await state.get_state() == Register.board.state  # كتب «إي» بدل ما يضغط
+        await message.answer("👆 اضغط واحد من الزرين. وإذا مواليدك غلط، اكتبها من جديد." if chose else BAD_DATE)
         return
     await state.update_data(born=born.isoformat())
     await state.set_state(Register.board)
     name = short_name((await state.get_data())["name"])
     await message.answer(
+        f"🎂 مواليدك: <b>{birth.said(born)}</b>\n<i>غلط؟ اكتبها من جديد.</i>\n\n"
         f"🏆 <b>آخر سؤال</b> (3 من 3)\n\nتريد اسمك يطلع بلوحة الأوائل إذا نافست؟\n"
         f"راح يبين للطلاب: <b>{esc(name)}</b> بس، بدون حسابك ولا مواليدك.\n"
         "<i>تگدر تغيرها أي وقت من الإعدادات.</i>",

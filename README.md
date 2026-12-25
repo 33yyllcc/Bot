@@ -369,7 +369,7 @@ bot/contests.py      مسابقة الأسئلة بالكروب   bot/mistakes.p
 bot/plans.py         جدول الطالب وتذكيره      bot/syllabus.py  خطة المادة على الأيام
 bot/decks.py         بطاقات الحفظ             bot/quiet.py     ما يخلي هوسة بالكروبات
 bot/paused.py        الامتحان المعلّق         bot/kept.py      نتائج تنحفظ دقيقة (التوب)
-bot/calm.py          إذا تليگرام طلب ننتظر
+bot/calm.py          إذا تليگرام طلب ننتظر     bot/birth.py     يقرا المواليد شلون ما انكتبت
 bot/broadcaster.py   الإذاعة                bot/scheduler.py المواعيد
 bot/membership.py    الاشتراك الإجباري       bot/backup.py    النسخ والاسترجاع
 bot/updates.py       زر التحديث              CHANGES.md       شنو الجديد (يطلع بعد التحديث)

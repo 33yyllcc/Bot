@@ -34,7 +34,9 @@ async def test_registration_refuses_nonsense(world):
     await phone.say("علي حسين كريم")
     for bad in ("15-8", "32/01/2008", "15/08/2090", "15/08/1900", "بعدين"):
         assert "⚠️" in await phone.say(bad), bad
-    await phone.say("١٥/٨/٢٠٠٨")
+    assert "20 أيلول 2007" in await phone.say("2007-9-20")
+    assert "اضغط واحد من الزرين" in await phone.say("إي")
+    assert "15 آب 2008" in await phone.say("١٥/٨/٢٠٠٨")  # شافها غلط فكتبها من جديد
     await phone.tap("اخفيه")
     row = await user(20)
     assert (row["is_registered"], row["dob"], row["show_in_leaderboard"]) == (1, "2008-08-15", 0)

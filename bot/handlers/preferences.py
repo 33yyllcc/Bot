@@ -5,9 +5,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import people, points
+from bot import birth, people, points
 from bot.database import db
-from bot.handlers.start import BAD_DATE, BAD_NAME, birth_date
+from bot.handlers.start import BAD_DATE, BAD_NAME
 from bot.ui import FIRE, HOME, RED, ask, back, btn, clip, kb, person_name, react, show, toast
 
 router = Router()
@@ -69,16 +69,17 @@ async def got_name(message: Message, state: FSMContext, user) -> None:
 
 @router.callback_query(F.data == "set_edit_dob")
 async def ask_birth(call: CallbackQuery, state: FSMContext) -> None:
-    await ask(call, state, Edit.born, "🎂 اكتب مواليدك يوم/شهر/سنة، مثال: <code>15/08/2008</code>", "settings_menu")
+    await ask(call, state, Edit.born, "🎂 اكتب مواليدك شلون ما تريد: اليوم والشهر والسنة.\n"
+              "مثال: <code>15/8/2008</code>", "settings_menu")
 
 
 @router.message(Edit.born, F.text)
 async def got_birth(message: Message, state: FSMContext, user) -> None:
-    born = birth_date(message.text)
+    born = birth.read(message.text)
     if not born:
         await message.answer(BAD_DATE)
         return
-    await save(message, state, user["user_id"], "dob", born.isoformat())
+    await save(message, state, user["user_id"], "dob", born.isoformat(), f"✅ مواليدك: <b>{birth.said(born)}</b>")
 
 
 @router.callback_query(F.data == "set_edit_dream")
@@ -93,11 +94,12 @@ async def got_dream(message: Message, state: FSMContext, bot: Bot, user) -> None
     await points.celebrate(bot, user["user_id"])
 
 
-async def save(message: Message, state: FSMContext, user_id: int, column: str, value: str) -> None:
+async def save(message: Message, state: FSMContext, user_id: int, column: str, value: str,
+               done: str = "✅ انحفظ.") -> None:
     assert column in ("full_name", "dob", "dream_college")
     await db.run(f"UPDATE users SET {column} = ? WHERE user_id = ?", value, user_id)
     await state.clear()
-    await message.answer("✅ انحفظ.")
+    await message.answer(done)
     await screen(message, user_id)
 
 
