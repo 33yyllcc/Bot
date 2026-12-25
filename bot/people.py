@@ -145,5 +145,5 @@ async def forget(user_id: int) -> None:
         for table in ("users", "daily_answers_log", "student_tasks", "study_timers", "study_history", "time_capsules",
                       "user_achievements", "points_log", "counters", "group_requests", "exams.scores_history",
                       "paused_exams", "staff", "channel_joins", "room_people",
-                      "mistakes", "lessons", "contest_scores"):
+                      "mistakes", "lessons", "contest_scores", "countdown_people"):
             await db.run(f"DELETE FROM {table} WHERE user_id = ?", user_id)  # أسماء ثابتة من السطر اللي فوق

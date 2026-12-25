@@ -257,13 +257,11 @@ async def test_a_countdown_lives_until_its_day(world, founder, linked, hands):
     await founder.press(f"cd_put_{row['id']}_{HOME}_0")
     assert not linked.messages and "شلته" in founder.alerts[-1]
     hands(5 * 24 * 60)
-    before = len(group.messages)
+    before = [one.message_id for one in group.messages]
     await countdowns.tick(world.bot)
     await world.settle()
-    assert "وصل الموعد" in shown(group) and len(group.messages) == before + 1 and group.messages[-1].photo
-    await countdowns.tick(world.bot)
-    await world.settle()
-    assert len(group.messages) == before + 1 and await countdowns.running() == []
+    assert "وصل الموعد" in shown(group) and [one.message_id for one in group.messages] == before  # نفس الرسالة
+    assert await countdowns.running() == []
 
 
 async def test_changes_and_delete_reach_every_place(world, founder, linked):

@@ -6,11 +6,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import chats, clock, countdowns
+from bot.broadcaster import A_SECOND
 from bot.countdowns import DAY
 from bot.database import db
 from bot.handlers.admin.setup import reach, target_of
 from bot.store import store
-from bot.ui import LINE, RED, ask, back, btn, choose_chat, clip, esc, kb, moment_in, show, toast
+from bot.ui import LINE, RED, ask, back, btn, choose_chat, clip, count, esc, kb, moment_in, show, toast
 
 router = Router()
 
@@ -35,9 +36,10 @@ async def menu(call: CallbackQuery) -> None:
     if rows:
         now = clock.epoch()
         for row in rows:
-            places = len(await countdowns.places(row["id"]))
+            places = await countdowns.places(row["id"])
             lines.append(f"• <b>{esc(row['title'])}</b>\n     متبقي {countdowns.left_text(row['target'] - now)} · "
-                         + (f"نازل بـ {places} مكان" if places else "بعد ما نزل بمكان"))
+                         + ("بكل الكروبات والحسابات" if row["everywhere"] else
+                            f"نازل بـ {len(places)} مكان" if places else "بعد ما نزل بمكان"))
     else:
         lines.append("حدد موعد، والبوت ينزّل صورة حية بكروباتك وقنواتك: طالب يصعد الجبل كل يوم، ويوصل القمة بيوم الموعد.")
     exam = store.get("exam_date")
@@ -103,7 +105,12 @@ async def open_one(event, row_id: int) -> None:
     places, pin = await countdowns.places(row_id), row["pin"]
     picture = await countdowns.photo(event.bot, row)
     lines = [countdowns.text_of(row), LINE]
-    if places:
+    if row["everywhere"]:
+        lines += ["📌 <b>التثبيت والتجديد بكل الكروبات والحسابات: شغّال</b>",
+                  f"👥 الكروبات والقنوات: <b>{len(places):,}</b>",
+                  f"👤 الحسابات: <b>{await countdowns.people_count(row_id):,}</b>",
+                  "<i>كل صورة جديدة تنزل وتتثبت، والقديمة تنمسح.</i>"]
+    elif places:
         lines.append(f"📍 <b>نازل بـ {len(places)} مكان</b>")
         lines += [f"• {esc(place['title'])}" for place in places[:5]]
         if len(places) > 5:
@@ -111,19 +118,52 @@ async def open_one(event, row_id: int) -> None:
     else:
         lines.append("📍 بعد ما نزل بمكان. وجّهه من الزر 👇")
     lines += ["", "<i>هيج يطلع بالكروب. الدقايق تتجدد وحدها، والطالب يصعد الجبل كل يوم.</i>"]
-    live = not row["done"]
+    live, wide = not row["done"], row["everywhere"]
     await show(event, "\n".join(lines), kb(
         btn("📍 وجّهه لكروب أو قناة", f"cd_where_{row_id}_0") if live else None,
+        btn(f"{'✅' if wide else '📌'} تثبيت وتجديد بكل الكروبات والحسابات", f"cd_all_{row_id}") if live else None,
         choose_chat("↗️ دزه لأي محادثة ثانية", f"cd_{row_id}") if live else None,
         [btn("✏️ الاسم", f"cd_rename_{row_id}"), btn("🗓 الموعد", f"cd_redate_{row_id}")] if live else None,
         [btn("💬 كلام تحته", f"cd_note_{row_id}"),
-         btn("📌 التثبيت: شغّال" if pin else "📌 التثبيت: طافي", f"cd_pin_{row_id}")] if live else None,
+         btn("📌 التثبيت: شغّال" if pin else "📌 التثبيت: طافي", f"cd_pin_{row_id}") if not wide else None] if live else None,
         btn("🗑 احذف العد", f"cd_del_{row_id}", RED), back("cd_menu")), photo=picture)
 
 
 @router.callback_query(F.data.regexp(r"^cd_open_\d+$"))
 async def opened(call: CallbackQuery) -> None:
     await open_one(call, int(call.data[8:]))
+
+
+@router.callback_query(F.data.regexp(r"^cd_all_\d+$"))
+async def everywhere_check(call: CallbackQuery) -> None:
+    row = await countdowns.get(int(call.data[7:]))
+    if not row or row["done"]:
+        await menu(call)
+        return
+    row_id = row["id"]
+    if row["everywhere"]:
+        await show(call, f"📌 <b>نطفي التجديد بكل مكان لـ «{esc(row['title'])}»؟</b>\n\n"
+                         "ينشال من كل الحسابات والكروبات، ويبقى بس بالأماكن اللي إنت موجهه إلها. "
+                         "وهناك تتجدد الصورة بنفس الرسالة.",
+                   kb([back(f"cd_open_{row_id}", "⬅️ لا"), btn("إي، طفّيه", f"cd_alloff_{row_id}", RED)]))
+        return
+    groups, people = await countdowns.reach()
+    minutes = people * countdowns.CALLS // (A_SECOND * 60)
+    await show(call, f"📌 <b>ينزل «{esc(row['title'])}» بكل مكان؟</b>\n\n"
+                     f"👥 الكروبات: <b>{groups:,}</b>\n👤 الحسابات: <b>{people:,}</b>\n\n"
+                     "• كل ما تجي صورة جديدة، تنزل وتتثبت، والقديمة تنمسح.\n"
+                     "• بالحسابات مرة باليوم، وبدون صوت.\n"
+                     "• اللي طافي التنبيهات من إعداداته ما يوصله.\n\n"
+                     f"⏱ التوزيع يحتاج: {count(minutes, 'minute') if minutes else 'أقل من دقيقة'}",
+               kb([back(f"cd_open_{row_id}", "⬅️ لا"), btn("✅ إي، شغّله", f"cd_allon_{row_id}")]))
+
+
+@router.callback_query(F.data.regexp(r"^cd_all(on|off)_\d+$"))
+async def everywhere_set(call: CallbackQuery) -> None:
+    _, what, row_id = call.data.split("_")
+    await countdowns.everywhere(int(row_id), what == "allon")
+    await toast(call, "✅ اشتغل، ودا يتوزع هسه" if what == "allon" else "✅ انطفى، ودا ينشال من باقي الأماكن", alert=True)
+    await open_one(call, int(row_id))
 
 
 @router.callback_query(F.data.regexp(r"^cd_pin_\d+$"))
@@ -205,6 +245,9 @@ async def put(call: CallbackQuery, bot: Bot) -> None:
     spot = next((one for one in await chats.outlets() if one["id"] == chat_id), None)
     if not row or row["done"] or not spot:
         await menu(call)
+        return
+    if row["everywhere"] and not spot["channel"]:
+        await toast(call, "📌 شغّال بكل الكروبات. حتى تختار كروب كروب، طفّي «تثبيت وتجديد بكل الكروبات» أول.", alert=True)
         return
     old = [place for place in await countdowns.places(row_id) if place["chat_id"] == chat_id]
     if old:

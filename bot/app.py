@@ -12,7 +12,7 @@ from pathlib import Path
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramServerError, TelegramUnauthorizedError
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.types import CallbackQuery
 
@@ -87,6 +87,10 @@ async def _by_place(handler, event, data):
     """الخاص يمشي بكل طبقاته. الكروبات والبطاقات المشاركة إلها راوتر وحده بدون تسجيل. والقنوات تنترك."""
     pressed = isinstance(event, CallbackQuery)
     if not pressed:
+        if event.pinned_message and event.from_user and event.from_user.id == event.bot.id:
+            with contextlib.suppress(TelegramAPIError):  # «البوت ثبت رسالة»: سطر زايد بالمحادثة
+                await event.delete()
+            return None
         quiet.saw(event)
     message = event.message if pressed else event
     if message and message.chat.type == "private":

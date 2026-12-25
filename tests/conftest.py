@@ -18,7 +18,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, chats, clock, contests, kept, membership, quiet, room_board, ui
+from bot import alerts, app, broadcaster, chats, clock, contests, countdowns, kept, membership, quiet, room_board, ui
 from bot.config import config
 from bot.database import db
 from bot.handlers import exams, telegram_groups
@@ -493,6 +493,7 @@ def data_dir(tmp_path):
     chats.forget()
     room_board.forget()
     quiet.forget()
+    countdowns.forget()
     kept.forget()
     contests._busy.clear()
     alerts._last.clear()

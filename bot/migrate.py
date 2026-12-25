@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS countdowns (
 CREATE TABLE IF NOT EXISTS countdown_places (
     id INTEGER PRIMARY KEY AUTOINCREMENT, countdown_id INTEGER, chat_id INTEGER, message_id INTEGER,
     inline_id TEXT UNIQUE, title TEXT);
+CREATE TABLE IF NOT EXISTS countdown_people (
+    countdown_id INTEGER, user_id INTEGER, message_id INTEGER, pic TEXT, PRIMARY KEY (countdown_id, user_id));
 CREATE TABLE IF NOT EXISTS bot_channels (chat_id INTEGER PRIMARY KEY, title TEXT);
 CREATE TABLE IF NOT EXISTS chats (
     chat_id INTEGER PRIMARY KEY, title TEXT, active INTEGER DEFAULT 1, hidden INTEGER DEFAULT 0, added_by INTEGER,
@@ -174,8 +176,9 @@ NEW_COLUMNS = {
                       "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
     "main.room_cards": {"thread_id": "INTEGER", "checked_at": "INTEGER DEFAULT 0"},
     "main.contests": {"litter": "TEXT DEFAULT ''"},
-    "main.countdowns": {"pic_key": "TEXT", "pic_id": "TEXT"},
-    "main.countdown_places": {"pic": "TEXT"},
+    "main.countdowns": {"pic_key": "TEXT", "pic_id": "TEXT", "day_key": "TEXT", "day_pic": "TEXT",
+                        "everywhere": "INTEGER DEFAULT 0", "groups_done": "TEXT", "people_done": "TEXT"},
+    "main.countdown_places": {"pic": "TEXT", "auto": "INTEGER DEFAULT 0"},
     "main.broadcasts": {"options": "TEXT", "at": "INTEGER DEFAULT 0"},
     "main.student_tasks": {"completed_at": "TIMESTAMP"},
     "main.study_timers": {
