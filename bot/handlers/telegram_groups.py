@@ -247,7 +247,8 @@ async def join(call: CallbackQuery, bot: Bot) -> None:
         return
     result = await rooms.join(room["id"], person.id, clip(person.first_name, 20))
     if result == "inside":
-        await toast(call, "✋ إنت أصلاً بالسشن. كمّل!")
+        await toast(call, "✅ إنت داخل بالسشن. كمّل!")
+        await room_board.personal(bot, call, room)
         return
     if result != "in":
         await toast(call, JOIN_SHORT[result], alert=True)
@@ -255,6 +256,7 @@ async def join(call: CallbackQuery, bot: Bot) -> None:
     prize = rooms.plan_bonus(room)
     await toast(call, "✅ دخلت السشن! شاشته وصلتك بخاص البوت."
                 + (f"\n🏁 كمّل للأخير وتاخذ {count(prize, 'point')}" if prize else ""), alert=True)
+    await room_board.personal(bot, call, await rooms.by_id(room["id"]))
     user = await people.get(person.id)
     if user["is_registered"]:
         await people.check_in(user)
@@ -280,9 +282,11 @@ async def inside_only(call: CallbackQuery, bot: Bot) -> None:
     if call.data.startswith("rc_fire"):
         await toast(call, "🔥 وصل تشجيعك للكل" if await rooms.cheer(room["id"], user_id)
                     else "🔥 تشجيعك واصل. دقيقة وشجعهم بعد")
+        await room_board.personal(bot, call, await rooms.by_id(room["id"]))
         return
     if (room["phase"] == "rest" and await rooms.check(room["id"], user_id)) or await rooms.seen(room["id"], user_id):
         await toast(call, "✋ وصلت! كمّل هيج")
+        await room_board.personal(bot, call, room)
         return
     place = 1 + rows.index(mine)
     left = count(-(-rooms.left_of(room) // 60), "minute")
@@ -290,11 +294,12 @@ async def inside_only(call: CallbackQuery, bot: Bot) -> None:
            "paused": "⏸ السشن واگف شوية", "wait": "⏳ بعد ما بدا"}[room["phase"]]
     await toast(call, f"{now}\n⏱ دقايقك: {mine['minutes']}\n🏅 مركزك: {place} من {len(rows)}\n"
                       f"✋ حضورك: {mine['checks']}   🔥 تشجيعك: {mine['cheers']}", alert=True)
+    await room_board.personal(bot, call, room)
 
 
 # ---------------------------------------------------------------- أزرار الأدمنية
 
-@router.callback_query(F.data.regexp(r"^rc_(go|hold|add|ctl)_\w+$"))
+@router.callback_query(F.data.regexp(r"^rc_(go|ctl)_\w+$"))
 async def control(call: CallbackQuery, bot: Bot) -> None:
     room = await of_card(call)
     if not room:
@@ -303,11 +308,10 @@ async def control(call: CallbackQuery, bot: Bot) -> None:
         await toast(call, "🔒 التحكم لأدمنية الكروب بس" if room["kind"] == "group" else "🔒 التحكم لصاحب السشن ومشرفيه",
                     alert=True)
         return
-    what = call.data.split("_")[1]
-    if what == "ctl":
+    if call.data.startswith("rc_ctl"):
         await send_to(call, private(await bot.me(), f"c_{room['code']}"))
         return
-    done, answer = await act(bot, room, "p5" if what == "add" else what)
+    done, answer = await act(bot, room, "go")
     await toast(call, answer, alert=not done)
 
 

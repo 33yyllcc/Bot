@@ -2,8 +2,10 @@
 
 import pytest
 from aiogram import types as t
+from aiogram.exceptions import TelegramBadRequest
+from conftest import seen
 
-from bot import people, rooms
+from bot import people, room_board, rooms
 from bot.database import db
 
 
@@ -161,7 +163,7 @@ async def test_group_session_from_the_words(world, ali, hands):
     hasan = await student(world, 11, "Hasan")
     assert "دخلت السشن" in await group.press(hasan, "أدخل السشن")
     assert "بخاص البوت" in hasan.alerts[-1] and "سشن كروب السادس" in hasan.screen
-    assert "أصلاً بالسشن" in await group.press(hasan, "أدخل السشن")
+    assert "إنت داخل" in await group.press(hasan, "أدخل السشن")
     # التحكم لأدمنية الكروب بس، حتى لو هو اللي فتحه
     assert "لأدمنية الكروب" in await group.press(ali, "نبدي هسه")
     assert "بدا السشن" in await group.press(boss, "نبدي هسه")
@@ -422,3 +424,60 @@ async def test_group_that_became_a_supergroup(world, ali):
     assert (await rooms.of_chat(-1009)) and not await rooms.of_chat(group.id)
     await bigger.say(ali, "السشن")
     assert "سشن كروب السادس" in bigger.screen
+
+
+async def test_the_card_changes_for_whoever_is_inside(world, ali, hands):
+    group = world.group(admins={1000})
+    boss, hasan = await student(world, 1000, "المشرف"), await student(world, 11, "Hasan")
+    await group.say(ali, "سشن دراسي 50 10 2")
+    assert group.buttons() == ["🙋 أدخل السشن", "▶️ نبدي هسه", "⚙️ التحكم"]
+    await group.press(hasan, "أدخل السشن")
+    assert group.copy_of(hasan) == ["✅ إنت داخل بالسشن"]  # بدون أزرار الإدارة
+    assert not group.copy_of(ali) and "أدخل السشن" in group.buttons()[0]  # الباقين ما تغير عندهم شي
+    await group.press(boss, "أدخل السشن")
+    assert group.copy_of(boss) == ["✅ إنت داخل بالسشن", "▶️ نبدي هسه", "⚙️ التحكم"]
+    # بدا السشن: بطاقة جديدة، والنسخ القديمة تنشال
+    await group.press_copy(boss, "نبدي هسه")
+    assert not world.tg.copies
+    assert group.buttons() == ["🙋 أدخل السشن", "🔥 شجّعهم", "👤 وضعي", "⚙️ التحكم"]
+    assert "لأدمنية الكروب" in await group.press(hasan, "التحكم")
+    assert "دقايقك" in await group.press(hasan, "وضعي")
+    assert group.copy_of(hasan) == ["✅ إنت داخل بالسشن", "🔥 شجّعهم", "👤 وضعي"]
+    copy = world.tg.copies[group.id, 11]
+    assert "Hasan</b> (إنت)" in seen(copy.text) and "<tg-time" in copy.text
+    # من نسخته: نفس الأزرار تشتغل، وتتعدل بمكانها
+    hands(3)
+    assert "إنت داخل" in await group.press_copy(hasan, "إنت داخل")
+    assert world.tg.copies[group.id, 11].ephemeral_message_id == copy.ephemeral_message_id
+    assert "3 د" in seen(world.tg.copies[group.id, 11].text)
+    # تتجدد وحدها كل دقيقة
+    hands(4)
+    room_board._copied.clear()
+    await world.tick()
+    assert "7 د" in seen(world.tg.copies[group.id, 11].text)
+    # بالاستراحة: المسابقة تنزل للكل مو إله وحده
+    hands(43)
+    await world.tick()
+    assert not world.tg.copies
+    await group.press(hasan, "موجود")
+    assert "🧠 مسابقة سريعة" in group.copy_of(hasan)
+    await group.press_copy(hasan, "مسابقة سريعة")
+    # طلع من الخاص: ترجعله الأصلية
+    await hasan.press(f"rp_bye_{await code_of('group')}")
+    room_board._copied.clear()
+    await world.tick()
+    assert not world.tg.copies
+    await group.press(boss, "موجود")
+    await group.say(boss, "الغي السشن")
+    assert not world.tg.copies
+
+
+async def test_an_old_telegram_that_refuses_the_personal_card(world, ali):
+    def refuse(method):
+        if method.ephemeral_message_parameters:
+            raise TelegramBadRequest(method=method, message="Bad Request: can't send ephemeral message")
+    world.tg.hooks["SendMessage"] = refuse
+    group, hasan = world.group(), await student(world, 11, "Hasan")
+    await group.say(ali, "سشن دراسي")
+    assert "دخلت السشن" in await group.press(hasan, "أدخل السشن")
+    assert "إنت داخل" in await group.press(hasan, "أدخل السشن") and not world.tg.copies

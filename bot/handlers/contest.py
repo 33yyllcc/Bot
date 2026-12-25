@@ -126,7 +126,8 @@ async def pressed(call: CallbackQuery, bot: Bot) -> None:
         refusal, rows = await barred(chat_id, boss), await contests.subjects()
         if not refusal and call.data == "rq_new" and len(rows) > 1:
             text, markup = picker(rows)
-            quiet.fades(await call.message.answer(text, reply_markup=markup), quiet.QUESTION)
+            quiet.fades(await bot.send_message(  # مو answer: ممكن انضغط من نسخة يشوفها شخص واحد
+                chat_id, text, reply_markup=markup, message_thread_id=thread_of(call.message)), quiet.QUESTION)
             return
         if call.data == "rq_same" and (old := await contests.last(chat_id)):
             code = old["code"]

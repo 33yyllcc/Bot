@@ -86,6 +86,7 @@ class FakeTelegram(BaseSession):
         self.inline: dict[str, tuple] = {}  # البطاقات اللي انشاركت
         self.inline_answers: list = []
         self.info: dict = {}
+        self.copies: dict[tuple[int, int], t.Message] = {}  # (الكروب، الشخص) ← البطاقة اللي يشوفها هو بس
         self.hooks: dict = {}  # اسم الطلب ← دالة ترفضه (تليگرام رافض، أو النت مقطوع)
 
     async def close(self) -> None:
@@ -103,8 +104,10 @@ class FakeTelegram(BaseSession):
         def refuse(reason: str):
             raise TelegramBadRequest(method=method, message=f"Bad Request: {reason}")
 
-        text = getattr(method, "text", None) if name in ("SendMessage", "EditMessageText") else getattr(
-            method, "caption", None) if name != "EditMessageMedia" else method.media.caption
+        if name in ("SendMessage", "EditMessageText", "EditEphemeralMessageText"):
+            text = method.text
+        else:
+            text = method.media.caption if name == "EditMessageMedia" else getattr(method, "caption", None)
         if name in ("SendMessage", "EditMessageText"):
             if not (text or "").strip():
                 refuse("message text is empty")
@@ -125,6 +128,8 @@ class FakeTelegram(BaseSession):
             if button.style not in (None, "primary", "success", "danger"):
                 refuse("BUTTON_STYLE_INVALID")
 
+        if getattr(method, "ephemeral_message_parameters", None) or "Ephemeral" in name:
+            return self._only_for_one(bot, method, name, text, markup, refuse)
         if name == "GetMe":
             return t.BotFullInfo(**BOT_INFO | self.info)
         if name == "SetMySettings":
@@ -209,6 +214,28 @@ class FakeTelegram(BaseSession):
         if name.startswith(("Send", "Copy", "Forward", "EditMessage")) and name != "SendChatAction":
             return self._store(bot, method, name, text, markup, refuse)
         return True
+
+    def _only_for_one(self, bot, method, name, text, markup, refuse):
+        """رسايل ephemeral: يشوفها شخص واحد بمكان الرسالة اللي ضغط زرها."""
+        chat_id = int(method.chat_id)
+        if name == "SendMessage":
+            what = method.ephemeral_message_parameters
+            assert what.replace_callback_query_message and what.callback_query_id
+            user_id, number = int(what.callback_query_id.split(":")[0]), next(self.ids)
+        else:
+            user_id, number = method.receiver_user_id, method.ephemeral_message_id
+            old = self.copies.get((chat_id, user_id))
+            if not old or old.ephemeral_message_id != number:
+                refuse("message not found")
+            if name == "DeleteEphemeralMessage":
+                del self.copies[chat_id, user_id]
+                return True
+            if (old.text, old.reply_markup) == (text, markup):
+                refuse("message is not modified")
+        self.copies[chat_id, user_id] = t.Message(
+            message_id=0, ephemeral_message_id=number, date=datetime.now(UTC), from_user=BOT_USER, text=text,
+            chat=t.Chat(id=chat_id, type="supergroup", title="x"), reply_markup=markup).as_(bot)
+        return self.copies[chat_id, user_id] if name == "SendMessage" else True
 
     def _member(self, method, refuse):
         channel = str(method.chat_id)
@@ -400,6 +427,16 @@ class Group:
         """الأدمنية غلقوا الدردشة على الأعضاء (أو فتحوها)."""
         self.info["closed"] = shut
         chats._closed.clear()
+
+    def copy_of(self, phone: Phone) -> list[str]:
+        """أزرار البطاقة مثل ما يشوفها هالشخص وحده. فارغة: يشوف الأصلية."""
+        copy = self.world.tg.copies.get((self.id, phone.id))
+        return [button.text for row in copy.reply_markup.inline_keyboard for button in row] if copy else []
+
+    async def press_copy(self, phone: Phone, label: str) -> str:
+        copy = self.world.tg.copies[self.id, phone.id]
+        button = next(b for row in copy.reply_markup.inline_keyboard for b in row if label in b.text)
+        return await self.world.pressed(phone, button.callback_data, message=copy)
 
     async def joined(self, by: Phone, admin: bool = False) -> None:
         """واحد ضاف البوت للكروب."""

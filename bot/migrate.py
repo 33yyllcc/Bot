@@ -174,6 +174,7 @@ NEW_COLUMNS = {
     },
     "main.channels": {"title": "TEXT", "joined": "INTEGER DEFAULT 0", "goal": "INTEGER DEFAULT 0",
                       "started_at": "INTEGER DEFAULT 0", "by_id": "INTEGER"},
+    "main.room_people": {"copy": "INTEGER", "copy_chat": "INTEGER"},
     "main.room_cards": {"thread_id": "INTEGER", "checked_at": "INTEGER DEFAULT 0"},
     "main.contests": {"litter": "TEXT DEFAULT ''"},
     "main.countdowns": {"pic_key": "TEXT", "pic_id": "TEXT", "day_key": "TEXT", "day_pic": "TEXT",

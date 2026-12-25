@@ -2,6 +2,8 @@
 
 - الكروب اللي بيه البوت: بطاقة وحدة بس. بكل مرحلة تنزل من جديد حتى ترن (والقديمة تنمسح)، وبين المراحل تتعدل كل دقيقة.
   وكل 20 دقيقة: إذا انغطت بالسوالف، تنرفع لآخر الدردشة بدون صوت.
+- اللي داخل السشن: البطاقة تتبدل يمه هو بس (رسالة ephemeral بمكان الأصلية)، وبيها «إنت داخل بالسشن»، والتحكم إذا أدمن.
+  تليگرام ممكن يشيلها بأي وقت وترجع الأصلية، وتنشال من تنزل بطاقة جديدة. أي ضغطة ترجعها.
 - البطاقة المشاركة (inline) تتعدل بمكانها، حتى لو البوت مو بالكروب.
 - الخاص: كل واحد داخل توصله شاشة السشن بكل مرحلة، والقديمة تنمسح، فما تتراكم الرسايل.
 """
@@ -13,6 +15,7 @@ import time
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import CallbackQuery, EphemeralMessageParameters, Message
 
 from bot import chats, clock, people, points, quiet, rooms
 from bot.broadcaster import in_background, send_paced, turn
@@ -28,11 +31,13 @@ EDIT_EVERY = 55  # ثانية: تعديل الوقت الباقي
 EDIT_SOON = 8  # بعد دخول أو تشجيع
 LIVE_CARDS = 25  # أكثر من هالعدد: القديمة تتعدل بتغيير المرحلة بس
 CHECK_EVERY = 20 * 60  # البطاقة تبقى آخر رسالة بالكروب
+COPIES = 20  # نسخ تتعدل بالدورة الوحدة، بكل الكروبات سوا
 TIDY_UP_TO = 100  # سشن أكبر من هذا ما نمسح شاشاته القديمة (كل مسحة طلب من تليگرام)
 _shown: dict[int, tuple[str, float]] = {}  # البطاقة ← (آخر نص، وقته)
 _dirty: set[int] = set()
 _later: dict[int, tuple[str, float]] = {}  # تغيير وقت: خبر واحد بعد ما المشرف يخلص ضغط
 _editing: set[int] = set()
+_copied: dict[tuple[int, int], tuple[str, float]] = {}  # (السشن، الشخص) ← آخر نسخة شافها ووقتها
 _posting: dict[int, asyncio.Lock] = {}  # بطاقة وحدة بالمرة لكل كروب
 
 LAZY = "👀 <b>يا كسول!</b>\nربعك صارلهم فترة يدرسون وإنت بعدك تتصفح. گوم افتح كتابك 😠📚"
@@ -48,7 +53,7 @@ HEADS = {
 
 
 def forget() -> None:
-    for kept in (_shown, _dirty, _later, _editing, _posting):
+    for kept in (_shown, _dirty, _later, _editing, _posting, _copied):
         kept.clear()
 
 
@@ -192,8 +197,8 @@ def crowd_lines(room, here: list[dict], limit: int = SHOWN, me: int | None = Non
 
 # ---------------------------------------------------------------- البطاقة
 
-async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
-    """بطاقة الكروب: (الكلام، الأزرار)."""
+async def card(bot: Bot, room, rows: list[dict], mine: int | None = None) -> tuple[str, object]:
+    """بطاقة الكروب: (الكلام، الأزرار). mine: نسخة هالشخص (داخل السشن) اللي يشوفها هو بس."""
     code, me = room["code"], await bot.me()
     if room["phase"] in rooms.OVER:
         text = rtl("\n".join(result_lines(room, rows)))
@@ -201,20 +206,109 @@ async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
             return text, kb([btn("🔁 سشن ثاني", "rc_new"), btn("🏆 توب الكروب", "rc_top")])
         return text, kb(link("➕ افتح سشن إلك ولربعك", f"https://t.me/{me.username}?start=m_rooms"))
     here, total = [row for row in rows if row["here"]], rooms.strength(rows)
-    lines = [*head_of(room), LINE, *phase_lines(room), *more_lines(room, total), LINE,
-             *(crowd_lines(room, here) if here else ["👥 بعد محد دخل. تكون أول واحد؟"])]
-    boss = None
-    if room["kind"] == "group":  # الأدمنية يتحكمون من البطاقة نفسها
-        boss = [btn("▶️ نبدي هسه", f"rc_go_{code}") if room["phase"] == "wait"
-                else btn("▶️ كمّل" if room["phase"] == "paused" else "⏸ وقفة", f"rc_hold_{code}"),
-                btn("➕ 5 دقايق", f"rc_add_{code}") if room["phase"] != "wait" else None,
-                btn("⚙️ التحكم", f"rc_ctl_{code}")]
+    lines = [*head_of(room), LINE, *phase_lines(room, private=mine is not None), *more_lines(room, total), LINE,
+             *(crowd_lines(room, here, me=mine) if here else ["👥 بعد محد دخل. تكون أول واحد؟"])]
+    group = room["kind"] == "group"
+    # الأصلية يشوفها الكل، فالتحكم يبين بيها (ويشتغل للأدمنية بس). بنسخة الشخص يبين إذا هو أدمن
+    boss = group and (mine is None or await is_boss(bot, room, mine))
     return rtl("\n".join(lines)), kb(
-        btn("🙋 أدخل السشن", f"rc_in_{code}"),
+        btn("🙋 أدخل السشن" if mine is None else "✅ إنت داخل بالسشن", f"rc_in_{code}"),
         [btn("🔥 شجّعهم", f"rc_fire_{code}"),
          btn("✋ موجود" if room["phase"] == "rest" else "👤 وضعي", f"rc_me_{code}")] if room["began_at"] else None,
-        btn("🧠 مسابقة سريعة", "rq_new") if boss and room["phase"] == "rest" else None,
-        boss)
+        btn("🧠 مسابقة سريعة", "rq_new") if group and room["phase"] == "rest" else None,
+        [btn("▶️ نبدي هسه", f"rc_go_{code}") if room["phase"] == "wait" else None,
+         btn("⚙️ التحكم", f"rc_ctl_{code}")] if boss else None)
+
+
+# ---------------------------------------------------------------- نسخة الشخص اللي داخل
+
+async def personal(bot: Bot, call: CallbackQuery, room) -> None:
+    """ضغط وهو داخل السشن: البطاقة تتبدل يمه هو بس."""
+    message, user_id = call.message, call.from_user.id
+    if not isinstance(message, Message) or room["phase"] in rooms.OVER:
+        return  # مشاركة (inline): البوت مو بهالمحادثة، فما يگدر يشيل النسخة بعدين
+    if message.ephemeral_message_id:
+        await _keep_copy(room["id"], user_id, message.chat.id, message.ephemeral_message_id)
+        await _edit_copy(bot, room["id"], user_id)
+        return
+    text, markup = await card(bot, room, await rooms.crowd(room), user_id)
+    try:
+        sent = await bot.send_message(
+            message.chat.id, text, reply_markup=markup, ephemeral_message_parameters=EphemeralMessageParameters(
+                callback_query_id=call.id, replace_callback_query_message=True))
+    except TelegramAPIError as error:  # النافذة اللي طلعتله تكفي
+        log.info("نسخة البطاقة ما تبدلت: %s", error)
+        return
+    old = await rooms.person(room["id"], user_id)
+    if not sent.ephemeral_message_id or not old:
+        return
+    if old["copy"] and old["copy"] != sent.ephemeral_message_id:
+        in_background(_erase_copy(bot, old["copy_chat"], user_id, old["copy"]))
+    await _keep_copy(room["id"], user_id, message.chat.id, sent.ephemeral_message_id)
+    _copied[room["id"], user_id] = (text, time.monotonic())
+
+
+async def _keep_copy(room_id: int, user_id: int, chat_id: int | None, copy_id: int | None) -> None:
+    await db.run("UPDATE room_people SET copy = ?, copy_chat = ? WHERE room_id = ? AND user_id = ?",
+                 copy_id, chat_id, room_id, user_id)
+
+
+async def _edit_copy(bot: Bot, room_id: int, user_id: int) -> None:
+    row, room = await rooms.person(room_id, user_id), await rooms.by_id(room_id)
+    if not row or not row["copy"]:
+        return
+    if room["phase"] in rooms.OVER or row["state"] not in ("in", "idle"):  # طلع: ترجعله الأصلية
+        await _drop_copies(bot, room_id, user_id=user_id)
+        return
+    text, markup = await card(bot, room, await rooms.crowd(room), user_id)
+    same = _copied.get((room_id, user_id), ("", 0))[0] == text
+    _copied[room_id, user_id] = (text, time.monotonic())
+    if same:
+        return
+    try:
+        await turn()
+        await bot.edit_ephemeral_message_text(chat_id=row["copy_chat"], receiver_user_id=user_id,
+                                              ephemeral_message_id=row["copy"], text=text, reply_markup=markup)
+    except TelegramRetryAfter:
+        _copied[room_id, user_id] = ("", time.monotonic())
+    except TelegramAPIError as error:
+        if "not modified" not in str(error).lower():  # راحت من عنده
+            await _keep_copy(room_id, user_id, None, None)
+
+
+async def _erase_copy(bot: Bot, chat_id: int, user_id: int, copy_id: int) -> None:
+    with contextlib.suppress(TelegramAPIError):
+        await turn()
+        await bot.delete_ephemeral_message(chat_id=chat_id, receiver_user_id=user_id, ephemeral_message_id=copy_id)
+
+
+async def _drop_copies(bot: Bot, room_id: int, chat_id: int | None = None, user_id: int | None = None) -> None:
+    """البطاقة الأصلية تبدلت أو خلص السشن: النسخ القديمة تنشال بالخلفية."""
+    rows = [row for row in await db.all("SELECT * FROM room_people WHERE room_id = ? AND copy IS NOT NULL", room_id)
+            if chat_id in (None, row["copy_chat"]) and user_id in (None, row["user_id"])]
+    for row in rows:
+        _copied.pop((room_id, row["user_id"]), None)
+        await _keep_copy(room_id, row["user_id"], None, None)
+
+    async def erase() -> None:
+        for row in rows:
+            await _erase_copy(bot, row["copy_chat"], row["user_id"], row["copy"])
+
+    if rows:
+        in_background(erase())
+
+
+async def fresh_copies(bot: Bot) -> None:
+    """نسخة وحدة بالدورة لكل كروب (الأقدم): التعديلات تبقى قليلة، والوقت الباقي أصلاً يحسبه تليگرام وحده."""
+    now, oldest = time.monotonic(), {}
+    for row in await db.all(f"""SELECT p.room_id, p.user_id, p.copy_chat FROM rooms r
+                                JOIN room_people p ON p.room_id = r.id
+                                WHERE r.phase IN {rooms.LIVE} AND p.copy IS NOT NULL"""):
+        at = _copied.get((row["room_id"], row["user_id"]), ("", float("-inf")))[1]
+        if now - at >= EDIT_EVERY and at < oldest.get(row["copy_chat"], (float("inf"),))[0]:
+            oldest[row["copy_chat"]] = (at, row)
+    for _, row in sorted(oldest.values(), key=lambda one: one[0])[:COPIES]:
+        in_background(_edit_copy(bot, row["room_id"], row["user_id"]))
 
 
 async def _send_card(bot: Bot, room, chat_id: int, thread_id: int | None, text: str, markup, silent: bool) -> int | None:
@@ -253,6 +347,7 @@ async def post(bot: Bot, room, chat_id: int, thread_id: int | None = None, lift:
             _shown.pop(row["id"], None)
             with contextlib.suppress(TelegramAPIError):
                 await bot.delete_message(chat_id, row["message_id"])
+        await _drop_copies(bot, room["id"], chat_id)
     return True
 
 
@@ -449,6 +544,7 @@ async def announce(bot: Bot, event: str, room_id: int) -> None:
         for row in await db.all("SELECT id FROM room_cards WHERE room_id = ?", room_id):
             _shown.pop(row["id"], None)
         await db.run("DELETE FROM room_cards WHERE room_id = ?", room_id)
+        await _drop_copies(bot, room_id)
     await _tell(bot, room, rows, event)
 
 
@@ -488,6 +584,7 @@ async def tick(bot: Bot) -> None:
             in_background(announce(bot, event, room_id))
     await stay_last(bot)
     await flush(bot)
+    await fresh_copies(bot)
 
 
 def bonus_text() -> str:
