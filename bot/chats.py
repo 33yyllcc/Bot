@@ -21,11 +21,13 @@ ASK_AGAIN = 20  # واحد مو بالقائمة المحفوظة (يمكن صا
 GROUPS = ("group", "supergroup")
 _admins: dict[int, tuple[float, frozenset[int]]] = {}
 _titles: dict[int, str] = {}
+_closed: dict[int, tuple[float, bool]] = {}
 
 
 def forget() -> None:
     _admins.clear()
     _titles.clear()
+    _closed.clear()
 
 
 # اللي تحتاجه الكروبات من إعدادات البوت نفسه. البوت يشغلهن وحده (setMySettings)، بدون BotFather
@@ -125,6 +127,22 @@ async def _ask(bot: Bot, chat_id: int) -> frozenset[int]:
         _admins.clear()
     _admins[chat_id] = (time.monotonic(), found)
     return found
+
+
+async def closed(bot: Bot, chat_id: int) -> bool:
+    """الأدمنية غالقين الدردشة على الأعضاء. تليگرام ما يخبرنا من تتغير، فنسأله (مو أكثر من مرة كل 20 ثانية)."""
+    at, shut = _closed.get(chat_id, (float("-inf"), False))
+    if time.monotonic() - at < ASK_AGAIN:
+        return shut
+    try:
+        allowed = (await bot.get_chat(chat_id)).permissions
+        shut = bool(allowed) and allowed.can_send_messages is False
+    except TelegramAPIError as error:
+        log.warning("صلاحيات الكروب %s: %s", chat_id, error)
+    if len(_closed) > 5000:
+        _closed.clear()
+    _closed[chat_id] = (time.monotonic(), shut)
+    return shut
 
 
 async def is_admin(bot: Bot, chat_id: int, user_id: int) -> bool:

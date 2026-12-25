@@ -16,13 +16,16 @@ SUBJECTS = {
 }
 _FILLER = {"دقيقه", "دقايق", "دقاييق", "جولات", "جوله", "ل", "عن", "ماده", "لماده", "على", "مال", "و",
            "ساعه", "ساعات", "ساعتين", "ساعتان"}
-_SAME = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "گ": "ك", "چ": "ج", "پ": "ب", "ئ": "ي", "ؤ": "و"})
+_SAME = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "گ": "ك", "چ": "ج", "پ": "ب", "ئ": "ي", "ؤ": "و",
+                       # نفس الحرف من كيبورد كردي أو فارسي أو أوردو: شكله واحد، ورقمه غير
+                       "ە": "ه", "ہ": "ه", "ھ": "ه", "ۃ": "ه", "ۀ": "ه", "ک": "ك", "ی": "ي", "ے": "ي"})
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 _SESSION = r"(?:سشن|سيشن|سشين|جلسه|session)"
+_ASK = (r"(?:(?:يلا|يله|هسه|بوت|اريد|نريد|خل|خلي|افتح|افتحو|افتحوا|سوي|سوو|سووا|نسوي|نفتح|نبدي|ابدي|ابدا"
+        r"|شغل) )*")
 _OPEN = re.compile(
-    rf"(?:(?:يلا|يله|هسه|بوت|اريد|نريد|خل|خلي|افتح|افتحو|افتحوا|سوي|سوو|سووا|نسوي|نفتح|نبدي) )*"
-    rf"{_SESSION}(?P<kind>(?: (?:دراسي|دراسيه|دراسه|جماعي|جديد))*)(?P<rest>(?: .+)?)")
+    rf"{_ASK}{_SESSION}(?P<kind>(?: (?:دراسي|دراسيه|دراسه|جماعي|جديد))*)(?P<rest>(?: .+)?)")
 _ORDERS = {
     "show": re.compile(r"(?:وين |طلع |بين |شوف )?السشن(?: الحالي| هسه)?"),
     "top": re.compile(r"توب (?:ال)?(?:سشنات|سشن|كروب|كروبات|دراسه)"),
@@ -36,8 +39,8 @@ _ORDERS = {
     "skip": re.compile(r"(?:طفر|تخطي)(?: مرحله)? السشن"),
     "end": re.compile(r"(?:انهي|انهاء|نهي|سد) السشن"),
     "kill": re.compile(r"(?:الغي|الغاء) السشن"),
-    "quiz_end": re.compile(r"(?:وقف|وكف|اوقف|اوكف|وقفو|وقفوا|انهي|سد|الغي|الغاء) (?:ال)?مسابقه"),
-    "quiz": re.compile(r"(?:يلا |نسوي |سوي )?مسابقه(?P<rest>(?: .+)?)"),
+    "quiz_end": re.compile(r"(?:وقف|وكف|اوقف|اوكف|وقفو|وقفوا|انهي|سد|الغي|الغاء) (?:ال)?مسابق(?:ه|ات)"),
+    "quiz": re.compile(rf"{_ASK}(?:ال)?مسابق(?:ه|ات)(?P<rest>(?: .+)?)"),
 }
 
 
@@ -50,7 +53,8 @@ class Order(NamedTuple):
 
 def plain(text: str) -> str:
     """نفس الكلمة بشكل واحد: بدون تشكيل ولا تطويل، والحروف المتشابهة سوا."""
-    text = re.sub(r"[\u064b-\u0655\u0640\u200b-\u200f]", "", text.lower()).translate(_SAME).translate(_DIGITS)
+    text = re.sub(r"[\u064b-\u0655\u0640\u200b-\u200f\u2060-\u2069\ufeff]", "", text.lower())
+    text = text.translate(_SAME).translate(_DIGITS)
     return " ".join(re.sub(r"[^\w\s]", " ", text).split())
 
 
@@ -83,7 +87,7 @@ def quiz_topic(rest: str) -> tuple[str | None, int]:
     """(المادة أو EVERY، كم كلمة ما انفهمت) من تكملة «مسابقة …»."""
     if re.fullmatch(r" ?(?:(?:من |ب)?كل المواد|منوعه|مشكله|عامه)", rest):
         return EVERY, 0
-    return details(rest)[1:]
+    return details(re.sub(r" (?:اسيله|سوال|يلا|هسه|جديده)(?= |$)", "", rest))[1:]
 
 
 def read(text: str) -> Order | None:
@@ -92,7 +96,7 @@ def read(text: str) -> Order | None:
         return None
     said = plain(text)
     if "سشن" not in said and "سيشن" not in said and "سشين" not in said and "session" not in said \
-            and "مسابقه" not in said and not said.startswith(("توب ", "جلسه")):
+            and "مسابق" not in said and not said.startswith(("توب ", "جلسه")):
         return None
     for what, pattern in _ORDERS.items():
         if match := pattern.fullmatch(said):

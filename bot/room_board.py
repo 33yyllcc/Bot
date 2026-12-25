@@ -1,10 +1,12 @@
 """شكل السشن الجماعي ورسايله: بطاقة الكروب الحية، شاشة كل طالب بالخاص، وخبر كل مرحلة.
 
 - الكروب اللي بيه البوت: بطاقة وحدة بس. بكل مرحلة تنزل من جديد حتى ترن (والقديمة تنمسح)، وبين المراحل تتعدل كل دقيقة.
+  وكل 20 دقيقة: إذا انغطت بالسوالف، تنرفع لآخر الدردشة بدون صوت.
 - البطاقة المشاركة (inline) تتعدل بمكانها، حتى لو البوت مو بالكروب.
 - الخاص: كل واحد داخل توصله شاشة السشن بكل مرحلة، والقديمة تنمسح، فما تتراكم الرسايل.
 """
 
+import asyncio
 import contextlib
 import logging
 import time
@@ -12,7 +14,7 @@ import time
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 
-from bot import chats, clock, people, points, rooms
+from bot import chats, clock, people, points, quiet, rooms
 from bot.broadcaster import in_background, send_paced, turn
 from bot.database import db
 from bot.store import store
@@ -25,11 +27,13 @@ SHOWN = 8  # أسماء بالبطاقة
 EDIT_EVERY = 55  # ثانية: تعديل الوقت الباقي
 EDIT_SOON = 8  # بعد دخول أو تشجيع
 LIVE_CARDS = 25  # أكثر من هالعدد: القديمة تتعدل بتغيير المرحلة بس
+CHECK_EVERY = 20 * 60  # البطاقة تبقى آخر رسالة بالكروب
 TIDY_UP_TO = 100  # سشن أكبر من هذا ما نمسح شاشاته القديمة (كل مسحة طلب من تليگرام)
 _shown: dict[int, tuple[str, float]] = {}  # البطاقة ← (آخر نص، وقته)
 _dirty: set[int] = set()
 _later: dict[int, tuple[str, float]] = {}  # تغيير وقت: خبر واحد بعد ما المشرف يخلص ضغط
 _editing: set[int] = set()
+_posting: dict[int, asyncio.Lock] = {}  # بطاقة وحدة بالمرة لكل كروب
 
 LAZY = "👀 <b>يا كسول!</b>\nربعك صارلهم فترة يدرسون وإنت بعدك تتصفح. گوم افتح كتابك 😠📚"
 HEADS = {
@@ -44,7 +48,7 @@ HEADS = {
 
 
 def forget() -> None:
-    for kept in (_shown, _dirty, _later, _editing):
+    for kept in (_shown, _dirty, _later, _editing, _posting):
         kept.clear()
 
 
@@ -213,10 +217,11 @@ async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
         boss)
 
 
-async def _send_card(bot: Bot, room, chat_id: int, thread_id: int | None, text: str, markup) -> int | None:
+async def _send_card(bot: Bot, room, chat_id: int, thread_id: int | None, text: str, markup, silent: bool) -> int | None:
     try:
         await turn()
-        sent = await bot.send_message(chat_id, text, reply_markup=markup, message_thread_id=thread_id)
+        sent = await bot.send_message(chat_id, text, reply_markup=markup, message_thread_id=thread_id,
+                                      disable_notification=silent or None)
     except TelegramForbiddenError:
         await chats.gone(chat_id)
         return None
@@ -226,22 +231,48 @@ async def _send_card(bot: Bot, room, chat_id: int, thread_id: int | None, text: 
     return sent.message_id
 
 
-async def post(bot: Bot, room, chat_id: int, thread_id: int | None = None) -> bool:
-    """بطاقة جديدة بالكروب، والقديمة تنمسح: دايماً وحدة بس وقريبة من آخر الرسايل."""
-    text, markup = await card(bot, room, await rooms.crowd(room))
-    message_id = await _send_card(bot, room, chat_id, thread_id, text, markup)
-    if not message_id:
-        return False
-    old = await db.all("SELECT * FROM room_cards WHERE room_id = ? AND chat_id = ?", room["id"], chat_id)
-    await db.run("DELETE FROM room_cards WHERE room_id = ? AND chat_id = ?", room["id"], chat_id)
-    fresh = await db.run("INSERT INTO room_cards (room_id, chat_id, message_id) VALUES (?, ?, ?)",
-                         room["id"], chat_id, message_id)
-    _shown[fresh.id] = (text, time.monotonic())
-    for row in old:
-        _shown.pop(row["id"], None)
-        with contextlib.suppress(TelegramAPIError):
-            await bot.delete_message(chat_id, row["message_id"])
+async def post(bot: Bot, room, chat_id: int, thread_id: int | None = None, lift: int | None = None) -> bool:
+    """بطاقة جديدة بالكروب، والقديمة تنمسح: دايماً وحدة بس.
+
+    lift: رقم البطاقة اللي نريد نرفعها لآخر الدردشة (بدون صوت). إذا تبدلت قبل ما نوصل، ما نسوي شي.
+    """
+    async with _posting.setdefault(chat_id, asyncio.Lock()):
+        old = await db.all("SELECT * FROM room_cards WHERE room_id = ? AND chat_id = ?", room["id"], chat_id)
+        if lift and all(row["id"] != lift for row in old):
+            return False
+        text, markup = await card(bot, room, await rooms.crowd(room))
+        message_id = await _send_card(bot, room, chat_id, thread_id, text, markup, bool(lift))
+        if not message_id:
+            return False
+        await db.run("DELETE FROM room_cards WHERE room_id = ? AND chat_id = ?", room["id"], chat_id)
+        fresh = await db.run(
+            "INSERT INTO room_cards (room_id, chat_id, message_id, thread_id, checked_at) VALUES (?, ?, ?, ?, ?)",
+            room["id"], chat_id, message_id, thread_id, clock.epoch())
+        _shown[fresh.id] = (text, time.monotonic())
+        for row in old:
+            _shown.pop(row["id"], None)
+            with contextlib.suppress(TelegramAPIError):
+                await bot.delete_message(chat_id, row["message_id"])
     return True
+
+
+async def stay_last(bot: Bot) -> None:
+    """كل 20 دقيقة: البطاقة بعدها آخر رسالة بالكروب؟ إذا لا، تنمسح وتنزل من جديد. والمسابقة الشغّالة ما ننزل بنصها."""
+    now = clock.epoch()
+    for row in await db.all(
+            f"""SELECT c.* FROM room_cards c JOIN rooms r ON r.id = c.room_id
+                WHERE c.chat_id IS NOT NULL AND r.phase IN {rooms.LIVE} AND COALESCE(c.checked_at, 0) <= ?
+                AND NOT EXISTS (SELECT 1 FROM contests q WHERE q.chat_id = c.chat_id AND q.ended_at IS NULL)""",
+            now - CHECK_EVERY):
+        await db.run("UPDATE room_cards SET checked_at = ? WHERE id = ?", now, row["id"])
+        room = await rooms.by_id(row["room_id"])
+        thread_id = thread_of(room, row)
+        if not quiet.is_last(row["chat_id"], thread_id, row["message_id"]):
+            in_background(post(bot, room, row["chat_id"], thread_id, lift=row["id"]))
+
+
+def thread_of(room, row) -> int | None:
+    return row["thread_id"] or (room["thread_id"] if row["chat_id"] == room["chat_id"] else None)
 
 
 async def keep_inline(room_id: int, inline_id: str) -> None:
@@ -413,7 +444,7 @@ async def announce(bot: Bot, event: str, room_id: int) -> None:
         if row["inline_id"] or quiet:
             await _edit(bot, row, text, markup)
         else:
-            await post(bot, room, row["chat_id"], room["thread_id"] if row["chat_id"] == room["chat_id"] else None)
+            await post(bot, room, row["chat_id"], thread_of(room, row))
     if over:
         for row in await db.all("SELECT id FROM room_cards WHERE room_id = ?", room_id):
             _shown.pop(row["id"], None)
@@ -455,6 +486,7 @@ async def tick(bot: Bot) -> None:
         if at <= now:
             _later.pop(room_id, None)
             in_background(announce(bot, event, room_id))
+    await stay_last(bot)
     await flush(bot)
 
 

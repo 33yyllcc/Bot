@@ -7,7 +7,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message, PollAnswer
 
-from bot import chat_words, chats, clock, contests, rooms
+from bot import chat_words, chats, clock, contests, quiet, rooms
 from bot.ui import LINE, btn, clip, count, esc, kb, rtl, toast
 
 router = Router()  # داخل راوتر الكروبات
@@ -64,8 +64,10 @@ def picker(rows: list[dict], note: str = "") -> tuple[str, object]:
 
 async def asked(message: Message, bot: Bot, topic: str | None = None) -> None:
     """«مسابقة كيمياء» تبدي مباشرة. «مسابقة» وحدها تسأل: أي مادة؟"""
-    from bot.handlers.telegram_groups import is_admin, thread_of
+    from bot.handlers.telegram_groups import is_admin, thread_of, unheard
 
+    if await unheard(message, message.chat.id):
+        return
     await chats.remember(message.chat)
     rows, boss = await contests.subjects(), await is_admin(message, message.chat.id)
     code = "" if topic == chat_words.EVERY or len(rows) < 2 else None
@@ -74,29 +76,29 @@ async def asked(message: Message, bot: Bot, topic: str | None = None) -> None:
         if code and len(await contests.draw(code, contests.FEWEST)) < contests.FEWEST:
             code = None
     if refusal := await barred(message.chat.id, boss):
-        await message.reply(refusal)
+        await quiet.note(message, refusal)
     elif code is not None:
         refusal = await begin(bot, message.chat.id, thread_of(message), message.from_user and message.from_user.id, boss,
                               code)
         if refusal:
-            await message.reply(refusal)
+            await quiet.note(message, refusal)
     elif rows:
         text, markup = picker(rows, f"⚠️ ماكو أسئلة كافية بـ «{esc(topic)}» بعد." if topic else "")
-        await message.reply(text, reply_markup=markup)
+        await quiet.note(message, text, markup, quiet.QUESTION)
     else:
-        await message.reply(NO_QUESTIONS)
+        await quiet.note(message, NO_QUESTIONS)
 
 
 async def stop(message: Message, bot: Bot) -> None:
     """«وقف المسابقة»: لأدمنية الكروب واللي فتحها."""
-    from bot.handlers.telegram_groups import is_admin
+    from bot.handlers.telegram_groups import is_admin, unheard
 
     contest = await contests.running(message.chat.id)
-    if not contest:
+    if not contest or await unheard(message, message.chat.id):
         return
     mine = message.from_user and message.from_user.id == contest["by_id"]
     if not mine and not await is_admin(message, message.chat.id):
-        await message.reply("🔒 يوقفها اللي فتحها، أو أدمنية الكروب.")
+        await quiet.note(message, "🔒 يوقفها اللي فتحها، أو أدمنية الكروب.")
         return
     await contests.finish(bot, contest["id"])
 
@@ -109,19 +111,22 @@ async def quiz_command(message: Message, command: CommandObject, bot: Bot) -> No
 
 @router.callback_query(F.data.regexp(r"^rq_(new|same|stop|go_(all|s\d+))$"))
 async def pressed(call: CallbackQuery, bot: Bot) -> None:
-    from bot.handlers.telegram_groups import is_admin, thread_of
+    from bot.handlers.telegram_groups import CLOSED, is_admin, thread_of, unheard
 
     if not isinstance(call.message, Message):
         await toast(call, "اكتبوا «مسابقة» بالكروب 👇", alert=True)
         return
     chat_id, person = call.message.chat.id, call.from_user.id
+    if await unheard(call, chat_id):
+        await toast(call, CLOSED, alert=True)
+        return
     await chats.remember(call.message.chat)
     boss = await is_admin(call, chat_id)
     if call.data != "rq_stop":
         refusal, rows = await barred(chat_id, boss), await contests.subjects()
         if not refusal and call.data == "rq_new" and len(rows) > 1:
             text, markup = picker(rows)
-            await call.message.answer(text, reply_markup=markup)
+            quiet.fades(await call.message.answer(text, reply_markup=markup), quiet.QUESTION)
             return
         if call.data == "rq_same" and (old := await contests.last(chat_id)):
             code = old["code"]

@@ -18,7 +18,7 @@ from aiogram import types as t
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
-from bot import alerts, app, broadcaster, chats, clock, contests, kept, membership, room_board, ui
+from bot import alerts, app, broadcaster, chats, clock, contests, kept, membership, quiet, room_board, ui
 from bot.config import config
 from bot.database import db
 from bot.handlers import exams, telegram_groups
@@ -155,6 +155,15 @@ class FakeTelegram(BaseSession):
         effect = getattr(method, "message_effect_id", None)
         if effect and (effect in self.bad_effects or not effect.isdigit()):
             refuse("EFFECT_ID_INVALID")
+        if name == "GetChat" and int(method.chat_id if str(method.chat_id).lstrip("-").isdigit() else 0) in self.groups \
+                and str(method.chat_id) not in self.members:
+            group = self.groups[int(method.chat_id)]
+            rights = dict.fromkeys(t.ChatPermissions.model_fields, not group.get("closed"))
+            return t.ChatFullInfo(id=int(method.chat_id), type="supergroup", title=group["title"], accent_color_id=0,
+                                  max_reaction_count=0, permissions=t.ChatPermissions(**rights),
+                                  accepted_gift_types=t.AcceptedGiftTypes(
+                                      unlimited_gifts=False, limited_gifts=False, unique_gifts=False,
+                                      premium_subscription=False, gifts_from_channels=False))
         if name == "GetChat":
             if str(method.chat_id) not in self.members:
                 refuse("chat not found")
@@ -387,6 +396,11 @@ class Group:
         button = next(b for row in message.reply_markup.inline_keyboard for b in row if label in b.text)
         return await self.world.pressed(phone, button.callback_data, message=message)
 
+    def close(self, shut: bool = True) -> None:
+        """الأدمنية غلقوا الدردشة على الأعضاء (أو فتحوها)."""
+        self.info["closed"] = shut
+        chats._closed.clear()
+
     async def joined(self, by: Phone, admin: bool = False) -> None:
         """واحد ضاف البوت للكروب."""
         await self.world.bot_status(self.chat, by.id, now="administrator" if admin else "member", was="left")
@@ -422,6 +436,7 @@ class World:
         """دورة وحدة من المواعيد."""
         await room_board.tick(self.bot)
         await contests.tick(self.bot)
+        await quiet.tick(self.bot)
         await self.settle()
 
     async def vote(self, phone: Phone, poll: t.Poll, choice: int) -> None:
@@ -477,6 +492,7 @@ def data_dir(tmp_path):
     membership.reset()
     chats.forget()
     room_board.forget()
+    quiet.forget()
     kept.forget()
     contests._busy.clear()
     alerts._last.clear()

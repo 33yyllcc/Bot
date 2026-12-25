@@ -16,7 +16,7 @@ from aiogram.exceptions import TelegramNetworkError, TelegramServerError, Telegr
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.types import CallbackQuery
 
-from bot import backup, broadcaster, calm, channel, chats, commands, scheduler, updates, vault
+from bot import backup, broadcaster, calm, channel, chats, commands, quiet, scheduler, updates, vault
 from bot.config import config
 from bot.database import db
 from bot.handlers import build_router, telegram_groups
@@ -61,6 +61,7 @@ def build_bot(**extra) -> Bot:
     bot = Bot(config.bot_token,
               default=DefaultBotProperties(parse_mode=ParseMode.HTML, link_preview_is_disabled=True), **extra)
     bot.session.middleware(calm.Calm())
+    bot.session.middleware(quiet.Seen())
     return bot
 
 
@@ -85,6 +86,8 @@ def build_dispatcher() -> Dispatcher:
 async def _by_place(handler, event, data):
     """الخاص يمشي بكل طبقاته. الكروبات والبطاقات المشاركة إلها راوتر وحده بدون تسجيل. والقنوات تنترك."""
     pressed = isinstance(event, CallbackQuery)
+    if not pressed:
+        quiet.saw(event)
     message = event.message if pressed else event
     if message and message.chat.type == "private":
         return await handler(event, data) if event.from_user and not event.from_user.is_bot else None

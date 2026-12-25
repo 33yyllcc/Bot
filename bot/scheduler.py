@@ -16,6 +16,7 @@ from bot import (
     countdowns,
     people,
     plans,
+    quiet,
     reports,
     room_board,
     study,
@@ -169,7 +170,7 @@ async def start_jobs(bot: Bot) -> None:
         in_background(job(bot))
 
 
-EACH_ROUND = (study.tick, room_board.tick, telegram_groups.daily, contests.tick, plans.tick, channel.tick,
+EACH_ROUND = (study.tick, room_board.tick, telegram_groups.daily, contests.tick, quiet.tick, plans.tick, channel.tick,
               countdowns.tick, start_jobs)
 
 

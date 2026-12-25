@@ -3,6 +3,7 @@
 هالراوتر وحده: رسايل الكروبات ما تمر بالتسجيل والاشتراك، والبوت ما يسجل أي واحد يكتب بالكروب.
 - «سشن دراسي»: تنزل بطاقة السشن مباشرة، باسم الكروب، وبيها زر الدخول.
 - التحكم (أزرار البطاقة أو كلام مثل «وقف السشن») لأدمنية الكروب بس.
+- الدردشة مسدودة على الأعضاء؟ كل الأوامر للأدمنية بس. الدخول للسشن وجواب المسابقة يبقن للكل.
 - اللي يضغط «أدخل السشن» وهو مسجل ومشترك بالقنوات يدخل فوراً. غيره ينفتحله البوت: يسجل ويشترك، وبعدها يدخل وحده.
 """
 
@@ -28,14 +29,27 @@ from aiogram.types import (
     User,
 )
 
-from bot import channel, chat_words, chats, clock, contests, countdowns, invites, membership, people, room_board, rooms
+from bot import (
+    channel,
+    chat_words,
+    chats,
+    clock,
+    contests,
+    countdowns,
+    invites,
+    membership,
+    people,
+    quiet,
+    room_board,
+    rooms,
+)
 from bot.broadcaster import in_background, turn
 from bot.database import db
 from bot.handlers import contest
 from bot.handlers.rooms import act, arrived
 from bot.room_board import name_of, plan_text
 from bot.texts import BRAND
-from bot.ui import LINE, btn, clip, count, duration, esc, hour_text, kb, link, nick, rtl, send_to, toast
+from bot.ui import LINE, btn, clip, count, duration, esc, hour_text, kb, link, nick, notify, rtl, send_to, toast
 
 log = logging.getLogger(__name__)
 router = Router()  # رسايل الكروبات وأزرار البطاقات (app.py يوصلهن هنا)
@@ -52,6 +66,8 @@ JOIN_SHORT = {
     "full": "👥 السشن ممتلي",
 }
 
+CLOSED = "🔒 الدردشة مسدودة هسه، والبوت يسمع من الأدمنية بس"
+
 
 def private(me, payload: str) -> str:
     return f"https://t.me/{me.username}?start={payload}"
@@ -62,6 +78,11 @@ async def is_admin(event: Message | CallbackQuery, chat_id: int) -> bool:
     if isinstance(event, Message) and event.sender_chat:
         return event.sender_chat.id == chat_id
     return bool(event.from_user) and await chats.is_admin(event.bot, chat_id, event.from_user.id)
+
+
+async def unheard(event: Message | CallbackQuery, chat_id: int) -> bool:
+    """الدردشة مسدودة وهو مو أدمن: البوت ما ينفذ شي إله."""
+    return await chats.closed(event.bot, chat_id) and not await is_admin(event, chat_id)
 
 
 # ---------------------------------------------------------------- كلام الكروب
@@ -77,6 +98,11 @@ async def added(message: Message, command: CommandObject, bot: Bot) -> None:
     kind, _, code = (command.args or "").partition("_")
     room = await rooms.get(code) if kind == "s" and code else None
     await chats.remember(message.chat)
+    if room and await unheard(message, message.chat.id):
+        if message.from_user:
+            await notify(bot, message.from_user.id, f"🔒 الدردشة مسدودة بـ <b>{esc(message.chat.title or 'هالكروب')}</b>، "
+                                                    "فبس الأدمن يگدر يوجّه إله.")
+        return
     if room and room["phase"] not in rooms.OVER:
         await room_board.post(bot, room, message.chat.id, thread_of(message))
 
@@ -89,7 +115,8 @@ async def session_command(message: Message, command: CommandObject, bot: Bot) ->
 
 @router.message(Command("top"))
 async def top_command(message: Message, bot: Bot) -> None:
-    await show_top(bot, message.chat.id, thread_of(message))
+    if not await unheard(message, message.chat.id):
+        await show_top(bot, message.chat.id, thread_of(message))
 
 
 @router.message(F.text, ~F.text.startswith("/"))
@@ -98,7 +125,7 @@ async def heard(message: Message, bot: Bot) -> None:
                                                      and not message.sender_chat):
         return
     order = chat_words.read(message.text)
-    if not order:
+    if not order or await unheard(message, message.chat.id):
         return
     await chats.remember(message.chat)
     if order.what == "open":
@@ -120,9 +147,11 @@ def thread_of(message: Message) -> int | None:
 
 
 async def asked_session(message: Message, bot: Bot, plan=None, topic: str | None = None) -> None:
+    if await unheard(message, message.chat.id):
+        return
     await chats.remember(message.chat)
     if not await may_open(message, message.chat.id):
-        await message.reply("🔒 بهالكروب الأدمنية بس يفتحون سشن.")
+        await quiet.note(message, "🔒 بهالكروب الأدمنية بس يفتحون سشن.")
         return
     await open_session(bot, message.chat.id, message.from_user, thread_of(message), plan, topic)
 
@@ -159,20 +188,20 @@ async def obey(message: Message, bot: Bot, room, order: chat_words.Order) -> Non
         await room_board.post(bot, room, message.chat.id, thread_of(message))
         return
     if not await is_admin(message, message.chat.id):
-        await message.reply("🔒 بس أدمنية الكروب يتحكمون بالسشن.")
+        await quiet.note(message, "🔒 بس أدمنية الكروب يتحكمون بالسشن.")
         return
     if order.what in ("pause", "resume") and (room["phase"] == "paused") != (order.what == "resume"):
-        await message.reply("⏸ السشن واگف أصلاً." if order.what == "pause" else "▶️ السشن شغّال أصلاً.")
+        await quiet.note(message, "⏸ السشن واگف أصلاً." if order.what == "pause" else "▶️ السشن شغّال أصلاً.")
         return
     what = ORDERS.get(order.what) or {"rest": f"r{order.minutes or 10}", "plus": f"p{order.minutes}",
                                       "minus": f"m{order.minutes}"}[order.what]
     done, answer = await act(bot, room, what)
     if not done:
-        await message.reply(f"⚠️ {answer}")
+        await quiet.note(message, f"⚠️ {answer}")
     elif what[0] in "pm":  # باقي الأوامر تنزل بطاقة جديدة وحدها
         room = await rooms.by_id(room["id"])
         ends = f". تخلص المرحلة {hour_text(room['ends_at'])}" if room["phase"] in ("study", "rest") else ""
-        await message.reply(f"{answer}{ends}")
+        await quiet.note(message, f"{answer}{ends}")
 
 
 # ---------------------------------------------------------------- الدخول
@@ -289,6 +318,9 @@ async def after_end(call: CallbackQuery, bot: Bot) -> None:
         await toast(call, "اكتبوا «سشن دراسي» بالكروب 👇", alert=True)
         return
     chat, thread_id = call.message.chat, thread_of(call.message)
+    if await unheard(call, chat.id):
+        await toast(call, CLOSED, alert=True)
+        return
     await chats.remember(chat)
     if call.data == "rc_top":
         await show_top(bot, chat.id, thread_id)
@@ -346,8 +378,10 @@ async def top_text(chat_id: int) -> str:
 
 async def show_top(bot: Bot, chat_id: int, thread_id: int | None, head: str = "") -> None:
     try:
-        await bot.send_message(chat_id, head + await top_text(chat_id), message_thread_id=thread_id,
-                               reply_markup=kb([btn("🚀 سشن دراسي", "rc_new"), btn("🧠 مسابقة", "rq_new")]))
+        sent = await bot.send_message(chat_id, head + await top_text(chat_id), message_thread_id=thread_id,
+                                      reply_markup=kb([btn("🚀 سشن دراسي", "rc_new"), btn("🧠 مسابقة", "rq_new")]))
+        if not head:
+            await quiet.only(bot, "top", sent)
     except TelegramForbiddenError:
         await chats.gone(chat_id)
     except TelegramAPIError as error:

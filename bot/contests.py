@@ -1,6 +1,7 @@
 """مسابقة الأسئلة بالكروب: أسئلة من بنك البوت تنزل وحدة ورا وحدة، والأكثر صح يفوز، وإذا تعادلوا الأسرع.
 
 كل سؤال استطلاع (كويز) من تليگرام نفسه، فالناس تجاوب من الكروب بدون ما تفتح البوت.
+من تخلص: تنمسح كل رسايلها (البداية والأسئلة)، وتبقى النتيجة بس.
 المسابقة كلها محفوظة: إذا البوت انعاد تشغيله وسطها، تكمل من مكانها.
 """
 
@@ -121,13 +122,30 @@ async def announce(bot: Bot, contest_id: int) -> bool:
         "🏆 الأكثر صح يفوز، وإذا تعادلتوا الأسرع", LINE,
         "🔥 أول سؤال بعد ثواني… جهزوا نفسكم!"]))
     try:
-        await bot.send_message(contest["chat_id"], text, message_thread_id=contest["thread_id"],
-                               reply_markup=kb(btn("✋ وقف المسابقة", "rq_stop", RED)))
+        sent = await bot.send_message(contest["chat_id"], text, message_thread_id=contest["thread_id"],
+                                      reply_markup=kb(btn("✋ وقف المسابقة", "rq_stop", RED)))
     except TelegramAPIError as error:
         log.warning("المسابقة ما بدت بالكروب %s: %s", contest["chat_id"], error)
         await _close(contest_id)
         return False
+    await _litter(contest_id, sent.message_id)
     return True
+
+
+async def _litter(contest_id: int, message_id: int) -> None:
+    """رسالة تنمسح من تخلص المسابقة."""
+    await db.run("UPDATE contests SET litter = COALESCE(litter, '') || ? || ',' WHERE id = ?", str(message_id), contest_id)
+
+
+async def _sweep(bot: Bot, contest_id: int) -> None:
+    contest = await db.one("SELECT chat_id, litter FROM contests WHERE id = ?", contest_id)
+    ids = [int(one) for one in (contest["litter"] or "").split(",") if one]
+    for start in range(0, len(ids), 100):
+        try:
+            await turn()
+            await bot.delete_messages(contest["chat_id"], ids[start:start + 100])
+        except TelegramAPIError as error:
+            log.warning("رسايل المسابقة ما انمسحت من الكروب %s: %s", contest["chat_id"], error)
 
 
 async def _close(contest_id: int) -> bool:
@@ -200,6 +218,7 @@ async def _ask(bot: Bot, contest, silent: int) -> None:
         await _close(contest["id"])
         with contextlib.suppress(TelegramAPIError):
             await bot.send_message(contest["chat_id"], NO_POLLS, message_thread_id=contest["thread_id"])
+        await _sweep(bot, contest["id"])
         return
     except TelegramAPIError as error:  # النت: نعيد بعد شوية
         log.warning("سؤال المسابقة تأخر: %s", error)
@@ -208,6 +227,7 @@ async def _ask(bot: Bot, contest, silent: int) -> None:
         """UPDATE contests SET n = n + 1, poll_id = ?, message_id = ?, right_option = ?, sent_ms = ?, next_at = ?,
            silent = ?, answers = 0 WHERE id = ?""",
         sent.poll.id, sent.message_id, right, clock.millis(), clock.epoch() + OPEN + GAP, silent, contest["id"])
+    await _litter(contest["id"], sent.message_id)
 
 
 async def answered(poll_id: str, person: User, choice: int) -> None:
@@ -277,6 +297,7 @@ async def finish(bot: Bot, contest_id: int) -> None:
                                                btn("🚀 سشن دراسي", "rc_new"), alone))
     except TelegramAPIError as error:
         log.warning("نتيجة المسابقة ما نزلت بالكروب %s: %s", contest["chat_id"], error)
+    await _sweep(bot, contest_id)
     for place, row in enumerate(rows):
         user = await people.get(row["user_id"])
         if not user or not user["is_registered"] or user["banned"]:
