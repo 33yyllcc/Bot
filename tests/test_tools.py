@@ -96,7 +96,9 @@ async def test_my_level_points_at_the_weak_topics(world, ali):
         await solve(ali, True, right)
         await solve(ali, False, 4 - right)
     await ali.press("view_level")
-    assert "ركّز على هذني" in ali.screen and "1. صعب &lt;جداً&gt; · 25%" in ali.screen and "62%" in ali.screen
+    assert "ركّز على هذني" in ali.screen and "1. صعب &lt;جداً&gt; · <b>25%</b>" in ali.screen
+    assert "المعدل العام: <b>62%</b>" in ali.screen and "حليت <b>1</b> من امتحان واحد" in ali.screen
+    assert "أسئلة تنتظر مراجعتك: <b>3</b>" in ali.screen and "أحسن نتيجة: <b>100%</b>" in ali.screen
 
 
 # ---------------------------------------------------------------- جدولي

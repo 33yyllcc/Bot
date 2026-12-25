@@ -7,6 +7,7 @@
 import contextlib
 import logging
 import random
+import re
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
@@ -15,7 +16,8 @@ from aiogram.types import InputPollOption, User
 from bot import chat_words, chats, clock, library, mistakes, people, points
 from bot.broadcaster import in_background, turn
 from bot.database import db
-from bot.ui import RED, btn, clip, count, esc, kb, link, nick, rtl
+from bot.kept import kept
+from bot.ui import LINE, RED, btn, clip, count, esc, kb, link, nick, rtl
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ AGAIN = 2 * 60  # بين مسابقتين، إذا اللي طلبها مو أد
 A_DAY = 15  # نقاط المسابقات باليوم
 PRIZE, CROWD = 3, 3  # هدية الأول إذا لعبوا 3 أو أكثر
 SHOWN = 10
+POLL_LIMIT = 300  # حروف سؤال الاستطلاع عند تليگرام
 MEDALS = ("🥇", "🥈", "🥉")
 NO_POLLS = ("⚠️ ما گدرت أنزل الأسئلة: هالكروب مانع الاستطلاعات.\n"
             "سوّوا البوت أدمن، أو فعّلوا «الاستطلاعات» من صلاحيات الأعضاء.")
@@ -43,21 +46,48 @@ async def last(chat_id: int):
     return await db.one("SELECT * FROM contests WHERE chat_id = ? ORDER BY id DESC LIMIT 1", chat_id)
 
 
-async def subject(topic: str) -> library.Place | None:
-    """المادة من اسمها بالكروب: «كيمياء» تلگي «🧪 الكيمياء»."""
+async def subjects() -> list[dict]:
+    """المواد اللي بيها أسئلة تنزل بالكروب، وياها كم سؤال."""
+    async def make() -> list[dict]:
+        rows = [{"code": row["code"], "name": row["name"], "ids": await library.questions(row["code"], for_poll=True)}
+                for row in await library.children("")]
+        return [row for row in rows if len(row["ids"]) >= FEWEST]
+
+    return await kept("contest:subjects", make)
+
+
+async def find(topic: str) -> str | None:
+    """المكان من اسمه بالكروب: «كيمياء» تلگي «🧪 الكيمياء»، و«قواعد» تلگي كل فصول القواعد («c1,c2»)."""
     wanted = chat_words.plain(topic).removeprefix("ال")
-    for row in await library.children(""):
+    places = await library.children("")
+    for row in places:
         if wanted in chat_words.plain(row["name"]):
-            return await library.place(row["code"])
+            return row["code"]
+    for row in places:
+        inside = [one["code"] for one in await library.children(row["code"])
+                  if chat_words.plain(one["name"]).removeprefix("ال").startswith(wanted)]
+        if inside:
+            return ",".join(inside)
     return None
+
+
+async def draw(code: str, limit: int) -> list[int]:
+    """الأسئلة بالقرعة. من كل المواد: بالتساوي، حتى المادة اللي أسئلتها أكثر ما تاكل الباقي."""
+    if code:
+        ids = [one for part in code.split(",") for one in await library.questions(part, for_poll=True)]
+        return random.sample(ids, min(limit, len(ids)))
+    piles = [random.sample(row["ids"], min(limit, len(row["ids"]))) for row in await subjects()]
+    random.shuffle(piles)
+    chosen = [pile[turn] for turn in range(limit) for pile in piles if turn < len(pile)][:limit]
+    random.shuffle(chosen)
+    return chosen
 
 
 async def open_one(chat_id: int, thread_id: int | None, by: int | None, code: str, limit: int = QUESTIONS) -> int | None:
     """مسابقة جديدة. None: ماكو أسئلة تكفي، أو أكو وحدة شغّالة (اثنين كتبوها بنفس اللحظة)."""
-    ids = await library.questions(code, for_poll=True)
-    if len(ids) < FEWEST:
+    chosen = await draw(code, limit)
+    if len(chosen) < FEWEST:
         return None
-    chosen = random.sample(ids, min(limit, len(ids)))
     async with db.tx():
         if await running(chat_id):
             return None
@@ -67,17 +97,29 @@ async def open_one(chat_id: int, thread_id: int | None, by: int | None, code: st
 
 
 async def name_of(contest) -> str:
-    spot = await library.place(contest["code"])
-    return f"مسابقة {spot.name}" if spot else "مسابقة كل المواد"
+    first, *more = contest["code"].split(",")
+    spot = await library.place(first) if first else None
+    if not spot:
+        return "مسابقة كل المواد"
+    return f"مسابقة {re.split(r'[:0-9]', spot.name)[0].strip() if more else spot.name}"
+
+
+async def subject_of(question) -> str | None:
+    return await db.value(
+        """SELECT s.name FROM quizzes z LEFT JOIN topics t ON t.id = z.topic_id
+           LEFT JOIN chapters c ON c.id = COALESCE(z.chapter_id, t.chapter_id)
+           JOIN subjects s ON s.id = COALESCE(z.subject_id, c.subject_id) WHERE z.id = ?""", question["quiz_id"])
 
 
 async def announce(bot: Bot, contest_id: int) -> bool:
     """رسالة البداية. False: البوت ممنوع من الكتابة هنا."""
     contest = await db.one("SELECT * FROM contests WHERE id = ?", contest_id)
     total = len(contest["questions"].split(","))
-    text = (f"🧠 <b>{esc(await name_of(contest))}!</b>\n\n"
-            f"{count(total, 'question')}، و{OPEN} ثانية لكل سؤال. الأكثر صح يفوز، وإذا تعادلتوا الأسرع.\n\n"
-            "🔥 أول سؤال بعد ثواني… جهزوا نفسكم!")
+    text = rtl("\n".join([
+        f"🧠 <b>{esc(await name_of(contest))}!</b>", LINE,
+        f"❓ الأسئلة: <b>{total}</b>", f"⏱ لكل سؤال: <b>{OPEN} ثانية</b>",
+        "🏆 الأكثر صح يفوز، وإذا تعادلتوا الأسرع", LINE,
+        "🔥 أول سؤال بعد ثواني… جهزوا نفسكم!"]))
     try:
         await bot.send_message(contest["chat_id"], text, message_thread_id=contest["thread_id"],
                                reply_markup=kb(btn("✋ وقف المسابقة", "rq_stop", RED)))
@@ -131,11 +173,15 @@ async def _ask(bot: Bot, contest, silent: int) -> None:
     options = library.options_of(row)
     random.shuffle(options)
     right, now = options.index(row["correct_answer"]), clock.epoch()
+    head = f"[{number + 1}/{len(ids)}] "
+    if not contest["code"] and (subject := await subject_of(row)):  # من كل المواد: يبين السؤال من يا مادة
+        named = f"{head}📘 {clip(subject, 30)}\n"
+        head = named if len(named) + len(row["question_text"]) <= POLL_LIMIT else head
     why = row["why"] if row["why"] and len(row["why"]) <= library.POLL_WHY else None
     try:
         await turn()
         sent = await bot.send_poll(
-            contest["chat_id"], f"[{number + 1}/{len(ids)}] {row['question_text']}",
+            contest["chat_id"], head + row["question_text"],
             [InputPollOption(text=option, text_parse_mode=None) for option in options],
             type="quiz", is_anonymous=False, correct_option_ids=[right], open_period=OPEN, explanation=why,
             question_parse_mode=None, explanation_parse_mode=None, message_thread_id=contest["thread_id"])
@@ -206,22 +252,29 @@ async def finish(bot: Bot, contest_id: int) -> None:
     rows, asked = await scores(contest_id), contest["n"]
     title = esc(await name_of(contest))
     if not rows:
-        lines = [f"😴 <b>خلصت {title}</b>", "", "محد جاوب. ارجعوا إلها أي وقت: اكتبوا «<b>مسابقة</b>»."]
+        lines = [f"😴 <b>خلصت {title}</b>", LINE, "محد جاوب. ارجعوا إلها أي وقت: اكتبوا «<b>مسابقة</b>»."]
     else:
-        lines = [f"🏁 <b>خلصت {title}!</b>", ""]
+        good, tried = sum(row["good"] for row in rows), sum(row["good"] + row["bad"] for row in rows)
+        lines = [f"🏁 <b>خلصت {title}!</b>", LINE,
+                 f"❓ الأسئلة: <b>{asked}</b>", f"👥 اللاعبين: <b>{len(rows)}</b>",
+                 f"🎯 نسبة الصح: <b>{round(100 * good / max(tried, 1))}%</b>", LINE]
+        if len(rows) > 1 and rows[0]["good"]:
+            lines.append(f"👑 الفائز: <b>{nick(rows[0]['name'])}</b>. ألف مبروك!")
+        places = []
         for n, row in enumerate(rows[:SHOWN]):
             medal = MEDALS[n] if n < 3 and row["good"] else f"{n + 1}."
-            lines.append(f"{medal} {nick(row['name'])} · <b>{row['good']}</b> من {asked}")
+            speed = f" · ⚡ {row['ms'] / row['good'] / 1000:.1f} ثا" if row["good"] else ""
+            places.append(f"{medal} <b>{nick(row['name'])}</b> · ✅ {row['good']} · ❌ {row['bad']}{speed}")
         if len(rows) > SHOWN:
-            lines.append(f"<i>ولعب وياهم {count(len(rows) - SHOWN, 'student')}</i>")
-        if len(rows) > 1 and rows[0]["good"]:
-            lines += ["", f"👑 الفائز: <b>{nick(rows[0]['name'])}</b>. ألف مبروك!"]
-        lines += ["", "⭐ المسجل بالبوت ياخذ نقطة لكل جواب صح، وأسئلته الغلط تنتظره بـ «🧠 أخطائي»."]
+            places.append(f"<i>ولعب وياهم {count(len(rows) - SHOWN, 'student')}</i>")
+        lines += [f"<blockquote>{chr(10).join(places)}</blockquote>", "<i>✅ صح · ❌ غلط · ⚡ معدل سرعة الجواب</i>", LINE,
+                  "⭐ المسجل بالبوت ياخذ نقطة لكل جواب صح، وأسئلته الغلط تنتظره بـ «🧠 أخطائي»."]
     alone = link("⚡ تدرب وحدك", f"https://t.me/{(await bot.me()).username}?start=m_quick")
     try:
         await turn()
         await bot.send_message(contest["chat_id"], rtl("\n".join(lines)), message_thread_id=contest["thread_id"],
-                               reply_markup=kb(btn("🚀 سشن دراسي", "rc_new"), [btn("🔄 مسابقة ثانية", "rq_new"), alone]))
+                               reply_markup=kb([btn("🔁 نفس المادة", "rq_same"), btn("🧠 مادة ثانية", "rq_new")],
+                                               btn("🚀 سشن دراسي", "rc_new"), alone))
     except TelegramAPIError as error:
         log.warning("نتيجة المسابقة ما نزلت بالكروب %s: %s", contest["chat_id"], error)
     for place, row in enumerate(rows):
@@ -235,10 +288,11 @@ async def finish(bot: Bot, contest_id: int) -> None:
         await points.celebrate(bot, row["user_id"])
 
 
-async def stars(chat_id: int, days: int = 7, limit: int = 3) -> list:
+async def stars(chat_id: int, days: int = 7, limit: int = 5) -> list:
     """أبطال مسابقات الكروب."""
     return await db.all(
-        """SELECT s.user_id, MAX(s.name) AS name, SUM(s.good) AS good, COUNT(*) AS n FROM contest_scores s
+        """SELECT s.user_id, MAX(s.name) AS name, SUM(s.good) AS good, SUM(s.bad) AS bad, COUNT(*) AS n
+           FROM contest_scores s
            JOIN contests c ON c.id = s.contest_id WHERE c.chat_id = ? AND c.ended_at >= ?
            GROUP BY s.user_id HAVING good > 0 ORDER BY good DESC, SUM(s.ms) LIMIT ?""",
         chat_id, clock.epoch() - days * 86400, limit)

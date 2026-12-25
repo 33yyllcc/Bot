@@ -89,6 +89,12 @@ SECTIONS = {"exams", "daily", "timer", "tasks", "partner", "vibes", "account", "
             "rooms", "plan", "mistakes", "cards", "average"}
 
 
+# منين تجي النقاط (points_log.reason)
+REASONS = {"exam": "✍️ امتحانات", "quick": "⚡ امتحان سريع", "daily": "⭐ تحدي اليوم", "study": "⏱ دراسة",
+           "room": "👥 سشنات جماعية", "invite": "🎁 دعوات", "welcome": "🎁 هدية البداية", "goal": "🎯 هدف اليوم",
+           "fixed": "🧠 تصحيح أخطاء", "contest": "🏆 مسابقات"}
+
+
 def title_of(points: int) -> tuple[str, int | None]:
     """اللقب الحالي، وكم نقطة يحتاج اللقب الجاي (None إذا وصل للأخير)."""
     current, following = TITLES[0][1], None

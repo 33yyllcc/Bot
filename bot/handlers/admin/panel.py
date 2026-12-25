@@ -7,13 +7,13 @@ import psutil
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import CallbackQuery
 
-from bot import clock, updates
+from bot import clock, rooms, shelf, updates
 from bot.config import config
 from bot.database import db
 from bot.filters import FOUNDER_ONLY
 from bot.people import FOUNDER
 from bot.store import store
-from bot.ui import HOME, RED, back, bar, btn, count, duration, esc, kb, show, toast
+from bot.ui import HOME, LINE, RED, back, bar, btn, count, duration, esc, hour_text, kb, show, toast
 
 router = Router()
 STARTED = time.monotonic()
@@ -53,37 +53,71 @@ async def update(call: CallbackQuery, bot: Bot) -> None:
 
 @router.callback_query(F.data == "owner_stats")
 async def stats(call: CallbackQuery) -> None:
-    week = clock.day(-6)
+    """أرقام البوت: الطلاب، الدراسة، الامتحانات، الكروبات، والمحتوى. الأسبوع = آخر 7 أيام."""
+    today, week, before = clock.day(), clock.day(-6), clock.day(-13)
+    since = clock.epoch() - rooms.WEEK
     people = await db.slow.one(
         """SELECT COUNT(*) AS everyone, SUM(is_registered = 1) AS registered, SUM(is_blocked = 1) AS blocked,
                SUM(last_active_date = ?) AS today, SUM(last_active_date >= ?) AS week,
-               SUM(join_date >= ?) AS fresh FROM users""", clock.day(), week, week)
-    exams = await db.slow.one(
-        """SELECT COUNT(*) AS n, AVG(score * 100.0 / total_questions) AS average FROM scores_history
-           WHERE finished = 1 AND total_questions > 0 AND attempt_date >= ?""", week)
-    top = await db.slow.one(
-        """SELECT q.name, COUNT(*) AS n FROM scores_history h JOIN quizzes q ON q.id = h.target_id
-           WHERE h.attempt_date >= ? GROUP BY q.id ORDER BY n DESC LIMIT 1""", week)
-    minutes = await db.slow.value("SELECT SUM(minutes_studied) FROM study_history WHERE session_date >= ?", week, default=0)
-    questions = await db.slow.value("SELECT COUNT(*) FROM questions")
-    quizzes = await db.slow.value("SELECT COUNT(*) FROM quizzes")
-    groups = await db.slow.value("SELECT COUNT(*) FROM study_groups")
+               SUM(join_date >= ?) AS new_today, SUM(join_date >= ?) AS fresh,
+               SUM(join_date >= ? AND join_date < ?) AS fresh_before FROM users""", today, week, today, week, before, week)
     invited = await db.slow.one(
         """SELECT COUNT(*) AS everyone, SUM(join_date >= ?) AS week FROM users
            WHERE invited_by IS NOT NULL AND invite_paid = 1""", week)
+    exams = await db.slow.one(
+        """SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS people, SUM(total_questions) AS questions,
+                  SUM(attempt_date >= ?) AS today, AVG(score * 100.0 / total_questions) AS average FROM scores_history
+           WHERE finished = 1 AND total_questions > 0 AND attempt_date >= ?""", today, week)
+    top = await db.slow.all(
+        """SELECT q.name, COUNT(*) AS n FROM scores_history h JOIN quizzes q ON q.id = h.target_id
+           WHERE h.attempt_date >= ? GROUP BY q.id ORDER BY n DESC LIMIT 3""", week)
+    study = await db.slow.one("""SELECT SUM(minutes_studied) AS minutes, COUNT(DISTINCT user_id) AS people
+                                 FROM study_history WHERE session_date >= ?""", week)
+    sessions = await db.slow.one("""SELECT COUNT(*) AS n, SUM(people) AS people FROM rooms
+                                    WHERE phase = 'done' AND kind != 'library' AND ended_at >= ?""", since)
+    contests = await db.slow.one(
+        """SELECT COUNT(DISTINCT c.id) AS n, COUNT(DISTINCT s.user_id) AS people FROM contests c
+           JOIN contest_scores s ON s.contest_id = c.id WHERE c.ended_at >= ?""", since)
+    chats = await db.slow.value("SELECT COUNT(*) FROM chats WHERE active = 1")
+    groups = await db.slow.value("SELECT COUNT(*) FROM study_groups")
+    subjects = await db.slow.all(
+        """SELECT s.name, COUNT(*) AS exams, SUM(z.n) AS questions FROM (
+               SELECT q.*, (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) AS n FROM quizzes q) z
+           LEFT JOIN topics t ON t.id = z.topic_id LEFT JOIN chapters c ON c.id = COALESCE(z.chapter_id, t.chapter_id)
+           JOIN subjects s ON s.id = COALESCE(z.subject_id, c.subject_id) GROUP BY s.id ORDER BY questions DESC""")
+    books = await shelf.totals(0)
+    registered = people["registered"] or 0
     lines = [
-        "📊 <b>الأرقام</b>", "",
-        f"👥 مسجلين: <b>{people['registered'] or 0:,}</b> من {people['everyone']:,} فتحوا البوت",
-        f"🟢 نشطين اليوم: <b>{people['today'] or 0:,}</b>   هالأسبوع: <b>{people['week'] or 0:,}</b>",
-        f"🆕 جدد هالأسبوع: {people['fresh'] or 0:,}   🚫 حاظرين: {people['blocked'] or 0:,}",
-        f"🎁 جوا من دعوة: <b>{invited['everyone']:,}</b>   هالأسبوع: {invited['week'] or 0:,}", "",
-        f"📝 امتحانات هالأسبوع: <b>{exams['n']:,}</b>" + (f" (المعدل {exams['average']:.0f}%)" if exams["n"] else ""),
-        f"🔝 أكثر امتحان: {esc(top['name'])} ({top['n']:,})" if top else None,
-        f"⏱ دراسة هالأسبوع: {duration(minutes)}",
-        f"📚 {quizzes:,} امتحان، {questions:,} سؤال   👥 {groups:,} مجموعة",
-    ]
-    await show(call, "\n".join(line for line in lines if line is not None), kb(
-        btn("🔄 حدّث", "owner_stats"), back("owner_panel")))
+        "📊 <b>أرقام البوت</b>", f"<i>الأسبوع = آخر 7 أيام · {hour_text(clock.epoch())}</i>", LINE,
+        "👥 <b>الطلاب</b>",
+        f"• مسجلين: <b>{registered:,}</b> من {people['everyone']:,} فتحوا البوت",
+        f"• نشطين اليوم: <b>{people['today'] or 0:,}</b>",
+        f"• نشطين هالأسبوع: <b>{people['week'] or 0:,}</b>",
+        f"• جدد اليوم: <b>{people['new_today'] or 0:,}</b> · هالأسبوع: <b>{people['fresh'] or 0:,}</b>"
+        f" (قبله {people['fresh_before'] or 0:,})",
+        f"• جوا من دعوة: <b>{invited['everyone']:,}</b> · هالأسبوع: {invited['week'] or 0:,}",
+        f"• حاظرين البوت: {people['blocked'] or 0:,}", LINE,
+        "✍️ <b>الامتحانات هالأسبوع</b>",
+        f"• انحلت: <b>{exams['n']:,}</b> · اليوم: <b>{exams['today'] or 0:,}</b>",
+        *([f"• حلوها: <b>{count(exams['people'], 'student')}</b>، وجاوبوا {count(exams['questions'], 'question')}",
+           f"• معدل النتايج: <b>{exams['average']:.0f}%</b>"] if exams["n"] else []),
+        *(["• الأكثر حل:"] if top else []),
+        *[f"   {n}. {esc(row['name'])} ({row['n']:,})" for n, row in enumerate(top, 1)],
+        LINE, "⏱ <b>الدراسة هالأسبوع</b>",
+        f"• المجموع: <b>{duration(study['minutes'] or 0)}</b>" + (f" من {count(study['people'], 'student')}"
+                                                                if study["people"] else ""),
+        f"• سشنات جماعية: <b>{sessions['n']}</b>" + (f" · دخلوها {count(sessions['people'], 'student')}"
+                                                    if sessions["people"] else ""),
+        f"• مسابقات الكروبات: <b>{contests['n']}</b>" + (f" · لعبوا {count(contests['people'], 'student')}"
+                                                         if contests["people"] else ""),
+        f"• كروبات بيها البوت: <b>{chats:,}</b> · مجموعات دراسية: <b>{groups:,}</b>", LINE,
+        "📚 <b>المحتوى</b>",
+        f"• المحاضرات: <b>{books['lectures']:,}</b>، بيها محتوى {books['full']:,}",
+        f"• الامتحانات: <b>{sum(row['exams'] for row in subjects):,}</b>"
+        f" · الأسئلة: <b>{sum(row['questions'] or 0 for row in subjects):,}</b>",
+        *[f"   📘 {esc(row['name'])}: {count(row['exams'], 'exam')} · {count(row['questions'] or 0, 'question')}"
+          for row in subjects]]
+    await show(call, "\n".join(lines), kb(btn("🔄 حدّث", "owner_stats"), back("owner_panel")))
 
 
 @router.callback_query(F.data == "server_stats")

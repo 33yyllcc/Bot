@@ -69,7 +69,7 @@ async def test_owner_stops_a_student_and_brings_them_back(world, ali, founder):
     await founder.tap("رجّع الحساب")
     assert "رجع حسابك" in ali.screen
     await ali.press("my_account")
-    assert "100 نقطة" in ali.screen
+    assert "النقاط: <b>100</b>" in ali.screen
     await founder.press("stu_10")
     await founder.tap("صفّر نقاطه")
     await founder.tap("إي، صفّرها")

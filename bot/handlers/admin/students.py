@@ -7,15 +7,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
-from bot import clock, kept, people, rooms, study
+from bot import clock, kept, people, points, rooms, study
 from bot.database import db
 from bot.ui import RED, ask, back, btn, count, esc, kb, notify, short_name, show, toast
 
 router = Router()
 
-REASONS = {"exam": "✍️ امتحانات", "quick": "⚡ امتحان سريع", "daily": "⭐ تحدي اليوم", "study": "⏱ دراسة",
-           "room": "👥 سشنات جماعية", "invite": "🎁 دعوات", "welcome": "🎁 هدية البداية", "goal": "🎯 هدف اليوم",
-           "fixed": "🧠 تصحيح أخطاء", "contest": "🏆 مسابقات"}
 HASTY = 4  # ثواني للسؤال: أقل منها ودرجته عالية، أكيد يعرف الأجوبة من قبل
 
 
@@ -122,7 +119,8 @@ async def card(event, user_id: int) -> None:
         lines.append(f"✍️ {exams['n']} امتحان، المعدل {exams['average']:.0f}%، {exams['pace']:.0f} ثانية للسؤال")
     if gains:
         lines += ["", "<b>نقاطه منين جت</b> (بالكل / هالأسبوع)"]
-        lines += [f"{REASONS.get(row['reason'], esc(row['reason']))}: {row['total']:,} / {row['week']:,}" for row in gains]
+        lines += [f"{points.REASONS.get(row['reason'], esc(row['reason']))}: {row['total']:,} / {row['week']:,}"
+                  for row in gains]
     staff = await people.role_of(user_id)
     stop = (btn("✅ رجّع الحساب", f"stu_on_{user_id}") if user["banned"]
             else btn("🚫 أوگف الحساب", f"stu_off_{user_id}", RED))

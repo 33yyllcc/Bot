@@ -398,7 +398,7 @@ async def test_every_badge_has_a_rule(world, ali):
     code = "\n".join(path.read_text(encoding="utf-8") for path in Path(points.__file__).parent.rglob("*.py"))
     assert not [badge for badge in points.BADGES if code.count(f'"{badge}"') < 2]  # مذكور بمكان ثاني غير القائمة
     assert f"من {len(points.BADGES)}" in await ali.press("view_achievements_all")
-    assert "حصادك" in await ali.press("view_weekly")
+    assert "أسبوعك بالأرقام" in await ali.press("view_weekly")
 
 
 # ---------------------------------------------------------------- الباقي

@@ -74,6 +74,7 @@ _FORMS = {
     "mistake": ("غلطة وحدة", "غلطتين", "غلطات", "غلطة"),
     "lesson": ("درس واحد", "درسين", "دروس", "درس"),
     "subject": ("مادة وحدة", "مادتين", "مواد", "مادة"),
+    "contest": ("مسابقة وحدة", "مسابقتين", "مسابقات", "مسابقة"),
     "answer": ("جواب واحد", "جوابين", "أجوبة", "جواب"),
 }
 
@@ -147,6 +148,26 @@ def nick(name: str | None, size: int = 20) -> str:
 def rtl(text: str) -> str:
     """كل سطر يبدي من اليمين، حتى لو أوله اسم إنكليزي أو رقم أو رمز."""
     return re.sub(r"^((?:<blockquote[^>]*>)?)(?=[^\n])", rf"\1{RIGHT}", text, flags=re.MULTILINE)
+
+
+_ARABIC, _LATIN = re.compile(r"[\u0621-\u064a]"), re.compile(r"[A-Za-z]")
+_TAG = re.compile(r"<[^>]+>|&\w+;")
+_HEADING = re.compile(r"\n\n(?=[^\n<]{0,6}<b>[^\n]{1,60}</b>:?[^\n<]{0,25}\n)")
+
+
+def dress(text: str) -> str:
+    """شكل واحد لكل القوائم: خط فاصل تحت العنوان وقبل كل قسم، والأسطر تبدي من اليمين.
+
+    العنوان: أول سطر بيه خط عريض. أسئلة التأكيد («تحذف؟») واللي مرتبة بفواصلها ما تنلمس.
+    """
+    head, gap, body = text.partition("\n\n")
+    first = head.split("\n")
+    if gap and LINE not in text and "<b>" in first[0] and "؟" not in first[0] and len(first) <= 3:
+        text = f"{head}\n{LINE}\n" + _HEADING.sub(f"\n{LINE}\n", body)
+    if LINE not in text or RIGHT in text:
+        return text
+    return "\n".join(rtl(line) if _ARABIC.search(line) or not _LATIN.search(_TAG.sub("", line)) else line
+                     for line in text.split("\n"))
 
 
 def chunks(text: str, limit: int = 3900) -> list[str]:
@@ -417,7 +438,7 @@ async def show(event: Message | CallbackQuery, text: str, markup=None, *, photo=
 
     stay: إذا الرسالة صورة تبقى ويتبدل كلامها. effect: حركة تليگرام، وتحتاج رسالة جديدة فالقديمة تنحذف.
     """
-    bot = event.bot
+    bot, text = event.bot, dress(text)
     media = photo or video
     if isinstance(event, CallbackQuery):
         chat_id, message = event.from_user.id, event.message

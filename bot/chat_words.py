@@ -76,6 +76,16 @@ def details(rest: str) -> tuple[tuple[int, int, int] | None, str | None, int]:
     return plan, topic, unknown
 
 
+EVERY = "*"  # مسابقة من كل المواد
+
+
+def quiz_topic(rest: str) -> tuple[str | None, int]:
+    """(المادة أو EVERY، كم كلمة ما انفهمت) من تكملة «مسابقة …»."""
+    if re.fullmatch(r" ?(?:(?:من |ب)?كل المواد|منوعه|مشكله|عامه)", rest):
+        return EVERY, 0
+    return details(rest)[1:]
+
+
 def read(text: str) -> Order | None:
     """أمر البوت من رسالة بالكروب، أو None إذا الكلام مو إله."""
     if len(text) > 80 or "\n" in text:
@@ -88,7 +98,7 @@ def read(text: str) -> Order | None:
         if match := pattern.fullmatch(said):
             found = match.groupdict()
             if what == "quiz":
-                plan, topic, unknown = details(found["rest"])
+                topic, unknown = quiz_topic(found["rest"])
                 return Order("quiz", topic=topic) if not unknown else None
             return Order(what, minutes=int(found["n"]) if found.get("n") else None)
     match = _OPEN.fullmatch(said)

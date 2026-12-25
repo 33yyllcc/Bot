@@ -33,7 +33,7 @@ from bot.handlers import contest
 from bot.handlers.rooms import act, arrived
 from bot.room_board import name_of, plan_text
 from bot.texts import BRAND
-from bot.ui import btn, clip, count, esc, hour_text, kb, link, send_to, toast
+from bot.ui import LINE, btn, clip, count, duration, esc, hour_text, kb, link, nick, rtl, send_to, toast
 
 log = logging.getLogger(__name__)
 router = Router()  # رسايل الكروبات وأزرار البطاقات (app.py يوصلهن هنا)
@@ -303,26 +303,43 @@ async def top_text(chat_id: int) -> str:
     chat = await chats.get(chat_id)
     minutes, place = await rooms.chat_week(chat_id)
     tier, coming = rooms.tier_of(minutes, rooms.CHAT_TIERS)
-    stars = await rooms.chat_stars(chat_id)
-    lines = [f"🏆 <b>توب {esc(chat['title'])}</b> · آخر 7 أيام", ""]
+    stars, clever, since = await rooms.chat_stars(chat_id), await contests.stars(chat_id), clock.epoch() - rooms.WEEK
+    done = await db.one(
+        """SELECT COUNT(DISTINCT r.id) AS n, COUNT(DISTINCT p.user_id) AS people FROM rooms r
+           JOIN room_people p ON p.room_id = r.id AND p.seconds >= ?
+           WHERE r.chat_id = ? AND r.phase = 'done' AND r.ended_at >= ?""", rooms.PAY_FROM, chat_id, since)
+    played = await db.one(
+        """SELECT COUNT(DISTINCT c.id) AS n, COUNT(DISTINCT s.user_id) AS people, SUM(s.good) AS good, SUM(s.bad) AS bad
+           FROM contests c JOIN contest_scores s ON s.contest_id = c.id WHERE c.chat_id = ? AND c.ended_at >= ?""",
+        chat_id, since)
+    medal = [*room_board.MEDALS, "4.", "5."]
+    lines = [f"🏆 <b>توب {esc(chat['title'])}</b>", "<i>آخر 7 أيام</i>", LINE, "👥 <b>الدراسة</b>"]
     if minutes:
-        lines.append((f"{tier.icon} <b>تير {tier.letter}</b> · " if tier else "")
-                     + f"{minutes:,} دقيقة · مركزكم <b>{place}</b> بين الكروبات")
+        lines += [f"⏱ درستوا: <b>{duration(minutes)}</b>", f"📚 السشنات: <b>{done['n']}</b>",
+                  f"🙋 درسوا بيها: <b>{count(done['people'], 'student')}</b>",
+                  f"📌 مركزكم بين الكروبات: <b>{place}</b>"]
+        if tier:
+            lines.append(f"{tier.icon} <b>تير {tier.letter}</b>")
         if coming:
-            lines.append(f"باقي {coming.need - minutes:,} دقيقة لتير {coming.letter} {coming.icon}")
+            lines.append(f"⏫ باقي {coming.need - minutes:,} دقيقة لتير {coming.letter} {coming.icon}")
     elif await rooms.of_chat(chat_id):
         lines.append("💪 سشنكم شغّال هسه، وينحسب أول ما يخلص.")
     else:
         lines += ["بعد ما درستوا سوا هالأسبوع.", "اكتبوا «<b>سشن دراسي</b>» وابدوا أول سشن 👇"]
     if stars:
-        lines += ["", "🏅 <b>أكثر ناس درسوا</b>"]
-        lines += [f"{room_board.MEDALS[n] if n < 3 else f'{n + 1}.'} {esc(row['name'])} · {row['minutes']:,} د"
-                  f" ({count(row['n'], 'session')})" for n, row in enumerate(stars)]
-    if clever := await contests.stars(chat_id):
-        lines += ["", "🧠 <b>أبطال المسابقات</b>"]
-        lines += [f"{room_board.MEDALS[n]} {esc(row['name'])} · {count(row['good'], 'answer')}"
-                  for n, row in enumerate(clever)]
-    return "\n".join(lines)
+        rows = [f"{medal[n]} <b>{nick(row['name'])}</b> · {duration(row['minutes'])} · {count(row['n'], 'session')}"
+                for n, row in enumerate(stars)]
+        lines += [LINE, "🏅 <b>أكثر ناس درسوا</b>", f"<blockquote>{chr(10).join(rows)}</blockquote>"]
+    if played["n"]:
+        tried = (played["good"] or 0) + (played["bad"] or 0)
+        lines += [LINE, "🧠 <b>المسابقات</b>",
+                  f"🎮 لعبتوا: <b>{count(played['n'], 'contest')}</b> · {count(played['people'], 'student')}",
+                  f"🎯 نسبة الصح: <b>{round(100 * (played['good'] or 0) / max(tried, 1))}%</b>"]
+    if clever:
+        rows = [f"{medal[n]} <b>{nick(row['name'])}</b> · ✅ {row['good']} من {row['good'] + row['bad']}"
+                f" · {count(row['n'], 'contest')}" for n, row in enumerate(clever)]
+        lines += ["", "👑 <b>أبطال المسابقات</b>", f"<blockquote>{chr(10).join(rows)}</blockquote>"]
+    return rtl("\n".join(lines))
 
 
 async def show_top(bot: Bot, chat_id: int, thread_id: int | None, head: str = "") -> None:
@@ -382,7 +399,7 @@ HELLO = (f"👋 <b>هلا بيكم! آني بوت {BRAND}.</b>\n\n"
          "📚 اكتبوا «<b>سشن دراسي</b>» بأي وقت، وأفتحلكم سشن تدرسون بيه سوا بمؤقت واحد.\n"
          "🙋 أي واحد يدخل بضغطة، والدقايق تنحسبله نقاط.\n"
          "👮 أدمنية الكروب يتحكمون: «وقف السشن»، «كمل السشن»، «زيد السشن 10»، «انهي السشن».\n"
-         "🧠 «<b>مسابقة كيمياء</b>»: أسئلة تنزل بالكروب، والأشطر يفوز.\n"
+         "🧠 «<b>مسابقة</b>»: تختارون أي مادة، والأسئلة تنزل بالكروب، والأشطر يفوز.\n"
          "🏆 «توب السشنات»: ترتيب كروبكم وأكثر ناس درسوا.")
 
 

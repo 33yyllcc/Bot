@@ -141,4 +141,4 @@ async def test_friday_brings_the_week_to_everyone(world, ali, hands):
     await scheduler.champions(world.bot)
     assert "أقوى سشن: <b>سشن كروب السادس</b> · 🚀 تير B" in ali.screen and "أقوى كروب" in ali.screen
     await telegram_groups.harvest(world.bot)
-    assert "حصاد الأسبوع" in group.screen and "700 دقيقة" in group.screen and len(quiet.messages) == before
+    assert "حصاد الأسبوع" in group.screen and "11 ساعة و40 دقيقة" in group.screen and len(quiet.messages) == before

@@ -192,7 +192,7 @@ async def test_group_session_from_the_words(world, ali, hands):
     await group.say(boss, "الغي السشن")
     assert "انسد" in group.screen
     top = await group.say(ali, "توب السشنات")
-    assert "220 دقيقة" in top and "Hasan" in top and "المركز" not in top
+    assert "3 ساعات و40 دقيقة" in top and "Hasan" in top and "المركز" not in top
 
 
 async def test_anonymous_admin_and_channel_posts(world, ali, hands):

@@ -16,7 +16,7 @@ from bot import chats, clock, people, points, rooms
 from bot.broadcaster import in_background, send_paced, turn
 from bot.database import db
 from bot.store import store
-from bot.ui import HOME, RED, bar, btn, count, duration, esc, hour_tag, kb, link, live_tag, nick, rtl, with_effect
+from bot.ui import HOME, LINE, RED, bar, btn, count, duration, esc, hour_tag, kb, link, live_tag, nick, rtl, with_effect
 
 log = logging.getLogger(__name__)
 
@@ -161,12 +161,12 @@ def result_lines(room, rows: list[dict], me: int | None = None, limit: int = 5) 
     if room["phase"] == "cancelled":
         return [f"🚫 <b>انلغى {esc(name_of(room))}</b>", "دقايق اللي درس محفوظة إله."] if room["began_at"] else [
             f"🚫 <b>انسد {esc(name_of(room))}</b>", "ما بدا. نفتح غيره بأي وقت."]
-    lines = [f"🏁 <b>خلص {esc(name_of(room))}!</b>", "",
+    lines = [f"🏁 <b>خلص {esc(name_of(room))}!</b>", LINE,
              f"⏱ {duration(room['studied_s'] // 60)} دراسة · 👥 {count(room['people'], 'student')}"]
     if (power := power_line(room, room["minutes"])) and room["minutes"]:
         lines.append(power)
     if rows and room["minutes"]:
-        lines += ["", "🏅 <b>الأكثر تفاعل</b>", *people_block([dict(row) | {"here": True} for row in rows], limit, me)]
+        lines += [LINE, "🏅 <b>الأكثر تفاعل</b>", *people_block([dict(row) | {"here": True} for row in rows], limit, me)]
     finished = [row for row in rows if row["finished"]]
     if finished and me is None:
         prize = max(row["bonus"] for row in finished)
@@ -178,7 +178,7 @@ def result_lines(room, rows: list[dict], me: int | None = None, limit: int = 5) 
 def more_lines(room, total: int) -> list[str]:
     """قوة السشن وجائزته: آخر التفاصيل اللي فوگ."""
     lines = [line for line in (power_line(room, total) if room["began_at"] else None, prize_line(room, total)) if line]
-    return ["", *lines] if lines else []
+    return [LINE, *lines] if lines else []
 
 
 def crowd_lines(room, here: list[dict], limit: int = SHOWN, me: int | None = None) -> list[str]:
@@ -197,7 +197,7 @@ async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
             return text, kb([btn("🔁 سشن ثاني", "rc_new"), btn("🏆 توب الكروب", "rc_top")])
         return text, kb(link("➕ افتح سشن إلك ولربعك", f"https://t.me/{me.username}?start=m_rooms"))
     here, total = [row for row in rows if row["here"]], rooms.strength(rows)
-    lines = [*head_of(room), "", *phase_lines(room), *more_lines(room, total), "",
+    lines = [*head_of(room), LINE, *phase_lines(room), *more_lines(room, total), LINE,
              *(crowd_lines(room, here) if here else ["👥 بعد محد دخل. تكون أول واحد؟"])]
     boss = None
     if room["kind"] == "group":  # الأدمنية يتحكمون من البطاقة نفسها
@@ -324,12 +324,12 @@ async def screen(bot: Bot, room, user_id: int, head: str | None = None, rows: li
     here, inside = [row for row in rows if row["here"]], bool(mine and mine["here"])
     total = rooms.strength(rows)
     lines = [head, ""] if head else []
-    lines += [*head_of(room), "", *phase_lines(room, True, mine if inside else None)]
+    lines += [*head_of(room), LINE, *phase_lines(room, True, mine if inside else None)]
     if inside and mine["state"] == "idle":
         lines.append("😴 <i>عدّادك واگف، اضغط «موجود»</i>")
     if inside and mine["goal"]:
         lines.append(f"🎯 هدفك: {esc(mine['goal'])}{' ✅' if mine['goal_done'] else ''}")
-    lines += [*more_lines(room, total), "", *crowd_lines(room, here, 10, user_id)]
+    lines += [*more_lines(room, total), LINE, *crowd_lines(room, here, 10, user_id)]
     boss = await is_boss(bot, room, user_id)
     if not inside:
         return rtl("\n".join(lines)), kb(btn("🙋 أدخل السشن", f"rp_in_{code}"),

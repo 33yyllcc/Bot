@@ -10,7 +10,7 @@ from bot.room_board import name_of
 from bot.store import store
 from bot.texts import HOME as HOME_TEXT
 from bot.texts import JOIN, QUOTE, WELCOME
-from bot.ui import BLUE, GREEN, RED, bar, btn, clip, count, esc, fixed, kb, link, short_name, show, web_link
+from bot.ui import BLUE, GREEN, LINE, RED, bar, btn, clip, count, esc, fixed, kb, link, short_name, show, web_link
 
 
 def hello() -> str:
@@ -74,8 +74,9 @@ async def status_lines(user) -> str:
         lines.append(line)
     streak = user["current_streak"] or 0
     flames = "🔥" * (1 + (streak >= 7) + (streak >= 30))  # النار تكبر ويه الستريك
-    lines.append(f"{flames} ستريك: <b>{count(streak, 'day')}</b>   ⭐ <b>{count(user['total_points'] or 0, 'point')}</b>")
-    lines.append(f"🎖 {points.title_of(user['total_points'] or 0)[0]}")
+    lines.append(f"{flames} ستريك: <b>{count(streak, 'day')}</b>")
+    lines.append(f"⭐ النقاط: <b>{user['total_points'] or 0:,}</b>")
+    lines.append(f"🎖 اللقب: {points.title_of(user['total_points'] or 0)[0]}")
     timer = await db.one("SELECT * FROM study_timers WHERE user_id = ? AND phase != 'idle'", user_id)
     if room := await rooms.of_user(user_id):
         phase = {"wait": "ينتظر البداية", "paused": "واگف شوية", "study": "📖 دراسة", "rest": "☕ استراحة"}[room["phase"]]
@@ -158,7 +159,7 @@ async def home_parts(user, role: str | None) -> tuple[str, InlineKeyboardMarkup]
     user = await people.get(user["user_id"])
     template = store.get("main_text", HOME_TEXT)
     text = fill(template, user, await quote() if "{quote}" in template else "")
-    return f"{text}\n\n{await status_lines(user)}", await home_keyboard(user, role)
+    return f"{text}\n{LINE}\n{await status_lines(user)}", await home_keyboard(user, role)
 
 
 async def home(event, user, role: str | None, effect: str | None = None) -> None:
