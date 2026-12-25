@@ -9,7 +9,7 @@ from bot import clock, people, room_board, rooms
 from bot.database import db
 from bot.kept import kept
 from bot.room_board import MEDALS, name_of
-from bot.ui import HOME, back, btn, clip, count, duration, esc, kb, show, toast
+from bot.ui import HOME, back, btn, clip, count, duration, esc, kb, nick, rtl, show, toast
 
 router = Router()
 
@@ -58,8 +58,8 @@ async def chat_lines() -> list[str]:
 
 async def people_lines(user_id: int) -> list[str]:
     rows = await kept("rooms:people", stars)
-    return [f"{rank(place)} {esc(row['name'])} · <b>{duration(row['minutes'])}</b> ({count(row['n'], 'session')})"
-            + (" ← إنت" if row["user_id"] == user_id else "") for place, row in enumerate(rows)]
+    return [f"{rank(place)} {nick(row['name'])} · <b>{duration(row['minutes'])}</b> ({count(row['n'], 'session')})"
+            + (" (إنت)" if row["user_id"] == user_id else "") for place, row in enumerate(rows)]
 
 
 @router.callback_query(F.data.regexp(r"^rooms_top(_all|_chats|_people)?$"))
@@ -77,7 +77,7 @@ async def top(call: CallbackQuery, user) -> None:
     if not lines:
         lines = [f"المراكز كلها فارغة. السشن يدخل التوب من {rooms.TIERS[-1].need} دقيقة، سوا كلكم. تكونون أول ناس؟"]
     cells = [btn(f"• {name} •" if key == kind else name, f"rooms_top{key}") for key, name in TABS.items()]
-    await show(call, "\n".join([titles[kind], "", *lines]), kb(
+    await show(call, rtl("\n".join([titles[kind], "", *lines])), kb(
         *pages, btn("➕ افتح سشن وادخل التوب", "rm_new"), cells[:2], btn("ℹ️ شنو التير؟", "rooms_tiers"), cells[2:],
         [btn("👥 السشنات", "rooms_menu"), HOME]))
 
@@ -121,11 +121,11 @@ async def page(call: CallbackQuery, user, role) -> None:
     lines += [f"👥 {count(len(studied), 'student')}" if studied else "👥 بعد محد كمل 5 دقايق",
               room_board.power_line(room, minutes) or ""]
     if shown:
-        lines += ["", "🏅 <b>الأكثر تفاعل</b>", *room_board.people_lines(shown, TOP, user["user_id"])]
+        lines += ["", "🏅 <b>الأكثر تفاعل</b>", *room_board.people_block(shown, TOP, user["user_id"])]
     if hidden := len(studied) - len(shown):
         lines.append(f"<i>وياهم {count(hidden, 'student')} ما يحبون يبين اسمهم</i>")
     lines += ["", "<i>🔥 يشجع · 🎯 كمل هدفه · 👮 مشرف</i>"] if shown else []
-    await show(call, "\n".join(lines), kb(
+    await show(call, rtl("\n".join(lines)), kb(
         btn("🙋 أدخل السشن", f"rp_in_{room['code']}") if live and room["kind"] == "bot" and not room["locked"] else None,
         btn("👁 رجعه للتوب" if room["hidden"] else "🙈 اخفيه من التوب", f"rx_room_{room['id']}") if owner else None,
         [back("rooms_top"), HOME]))

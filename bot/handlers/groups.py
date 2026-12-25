@@ -13,7 +13,25 @@ from bot.database import db
 from bot.handlers.buddy import card
 from bot.handlers.rooms import enter, share_screen
 from bot.room_board import plan_text
-from bot.ui import HOME, RED, ask, back, btn, clip, count, duration, esc, kb, link, notify, short_name, show, toast
+from bot.ui import (
+    HOME,
+    RED,
+    ask,
+    back,
+    btn,
+    clip,
+    count,
+    duration,
+    esc,
+    kb,
+    link,
+    nick,
+    notify,
+    rtl,
+    short_name,
+    show,
+    toast,
+)
 
 router = Router()
 
@@ -64,14 +82,14 @@ async def screen(event, bot: Bot, user_id: int) -> None:
              f"⏱ {duration(sum(m['week'] for m in members))} هالأسبوع", ""]
     for place, member in enumerate(members[:10]):
         mark = medals[place] if place < 3 else f"{place + 1}."
-        name = esc(short_name(member["full_name"] or member["first_name"]))
+        name = nick(short_name(member["full_name"] or member["first_name"]))
         lines.append(f"{mark} {name}{' 📖' if member['busy'] else ''} · {count(member['total_points'] or 0, 'point')}")
     if len(members) > 10:
         lines.append(f"<i>وياهم {count(len(members) - 10, 'member')}</i>")
     running = await rooms.of_team(group["id"])
     me = await bot.me()
     url = f"https://t.me/{me.username}?start=g_{group['group_code']}"
-    await show(event, "\n".join(lines), kb(
+    await show(event, rtl("\n".join(lines)), kb(
         btn("✅ أدخل السشن الشغّال", f"rp_in_{running['code']}") if running
         else btn("🚀 سشن للمجموعة", "gs_new"),
         link("📤 ادعي ربعك", f"https://t.me/share/url?url={quote(url)}&text={quote('انضم لمجموعتنا ببيت السادس 📚')}"),

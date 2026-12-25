@@ -36,7 +36,10 @@ def fill(template: str, user, quote: str = QUOTE) -> str:
 
 
 async def welcome(event, user) -> None:
-    await show(event, fill(store.get("welcome_text", WELCOME), user), kb(btn("يلا نبدي 🚀", "start_journey")),
+    text = fill(store.get("welcome_text", WELCOME), user)
+    if (user["pending_link"] or "").startswith("s_"):
+        text += "\n\n👥 <b>السشن ينتظرك:</b> سجّل (3 أسئلة) واشترك بالقنوات، وتدخله مباشرة."
+    await show(event, text, kb(btn("يلا نبدي 🚀", "start_journey")),
                photo=store.get("welcome_photo"))
 
 

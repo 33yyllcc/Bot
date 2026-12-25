@@ -5,6 +5,7 @@ import contextlib
 import html
 import logging
 import re
+import unicodedata
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -129,6 +130,23 @@ def short_name(full_name: str | None, fallback: str = "طالب") -> str:
 def clip(text: str, size: int) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= size else text[: size - 1].rstrip() + "…"
+
+
+RIGHT, NAME_IN, NAME_OUT = "\u200f", "\u2068", "\u2069"  # علامات اتجاه ما تبين
+BLANKS = dict.fromkeys((0x2800, 0x115F, 0x1160, 0x3164, 0xFFA0), " ")  # حروف تبين فراغ: ناس يسوون بيها اسم فارغ
+
+
+def nick(name: str | None, size: int = 20) -> str:
+    """اسم واحد داخل قائمة: بدون رموز مخفية ولا زخرفة، ومعزول، فالإنكليزي ما يخربط ترتيب السطر."""
+    plain = "".join(char for char in unicodedata.normalize("NFKC", str(name or ""))
+                    if unicodedata.category(char) not in ("Cf", "Cc", "Cs", "Co", "Cn", "Mn", "Me") or char == "\u200d")
+    plain = clip(plain.translate(BLANKS), size).strip("\u200d ")
+    return f"{NAME_IN}{esc(plain or 'طالب')}{NAME_OUT}"
+
+
+def rtl(text: str) -> str:
+    """كل سطر يبدي من اليمين، حتى لو أوله اسم إنكليزي أو رقم أو رمز."""
+    return re.sub(r"^((?:<blockquote[^>]*>)?)(?=[^\n])", rf"\1{RIGHT}", text, flags=re.MULTILINE)
 
 
 def chunks(text: str, limit: int = 3900) -> list[str]:

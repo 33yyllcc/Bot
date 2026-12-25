@@ -3,7 +3,7 @@
 هالراوتر وحده: رسايل الكروبات ما تمر بالتسجيل والاشتراك، والبوت ما يسجل أي واحد يكتب بالكروب.
 - «سشن دراسي»: تنزل بطاقة السشن مباشرة، باسم الكروب، وبيها زر الدخول.
 - التحكم (أزرار البطاقة أو كلام مثل «وقف السشن») لأدمنية الكروب بس.
-- اللي يضغط «أدخل السشن» وهو مسجل ومشترك يدخل فوراً. الجديد ينفتحله البوت، وبضغطة START يدخل.
+- اللي يضغط «أدخل السشن» وهو مسجل ومشترك بالقنوات يدخل فوراً. غيره ينفتحله البوت: يسجل ويشترك، وبعدها يدخل وحده.
 """
 
 import asyncio
@@ -175,12 +175,14 @@ async def obey(message: Message, bot: Bot, room, order: chat_words.Order) -> Non
 
 # ---------------------------------------------------------------- الدخول
 
-async def ready(bot: Bot, user_id: int) -> bool:
-    """يعرفه البوت، وما حاظره، ومشترك بالقنوات: يگدر يدخل بضغطة وحدة."""
+async def ready(bot: Bot, user_id: int, fresh: bool = True) -> bool:
+    """مسجل بالبوت، وما حاظره، ومشترك بكل قنوات الاشتراك: يگدر يدخل. fresh: يسأل تليگرام هسه، مو من المحفوظ."""
     user = await people.get(user_id)
     if not user or user["is_blocked"]:
         return False
-    return bool(await people.role_of(user_id)) or not await membership.missing(bot, user_id)
+    if await people.role_of(user_id):
+        return True
+    return bool(user["is_registered"]) and not await membership.missing(bot, user_id, fresh)
 
 
 async def greet_inside(bot: Bot, room_id: int, user_id: int) -> None:
@@ -231,7 +233,7 @@ async def join(call: CallbackQuery, bot: Bot) -> None:
 
 
 @router.callback_query(F.data.regexp(r"^rc_(fire|me)_\w+$"))
-async def inside_only(call: CallbackQuery) -> None:
+async def inside_only(call: CallbackQuery, bot: Bot) -> None:
     room = await of_card(call)
     if not room:
         return
@@ -240,6 +242,9 @@ async def inside_only(call: CallbackQuery) -> None:
     mine = next((row for row in rows if row["user_id"] == user_id and row["here"]), None)
     if not mine:
         await toast(call, "🙋 ادخل السشن أول، وبعدها شجّع وتابع دقايقك", alert=True)
+        return
+    if not await ready(bot, user_id, fresh=False):
+        await send_to(call, private(await bot.me(), f"s_{room['code']}"))
         return
     room_board.refresh(room["id"])
     if call.data.startswith("rc_fire"):

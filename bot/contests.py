@@ -15,7 +15,7 @@ from aiogram.types import InputPollOption, User
 from bot import chat_words, chats, clock, library, mistakes, people, points
 from bot.broadcaster import in_background, turn
 from bot.database import db
-from bot.ui import RED, btn, clip, count, esc, kb, link
+from bot.ui import RED, btn, clip, count, esc, kb, link, nick, rtl
 
 log = logging.getLogger(__name__)
 
@@ -211,16 +211,16 @@ async def finish(bot: Bot, contest_id: int) -> None:
         lines = [f"🏁 <b>خلصت {title}!</b>", ""]
         for n, row in enumerate(rows[:SHOWN]):
             medal = MEDALS[n] if n < 3 and row["good"] else f"{n + 1}."
-            lines.append(f"{medal} {esc(row['name'])} · <b>{row['good']}</b> من {asked}")
+            lines.append(f"{medal} {nick(row['name'])} · <b>{row['good']}</b> من {asked}")
         if len(rows) > SHOWN:
             lines.append(f"<i>ولعب وياهم {count(len(rows) - SHOWN, 'student')}</i>")
         if len(rows) > 1 and rows[0]["good"]:
-            lines += ["", f"👑 الفائز: <b>{esc(rows[0]['name'])}</b>. ألف مبروك!"]
+            lines += ["", f"👑 الفائز: <b>{nick(rows[0]['name'])}</b>. ألف مبروك!"]
         lines += ["", "⭐ المسجل بالبوت ياخذ نقطة لكل جواب صح، وأسئلته الغلط تنتظره بـ «🧠 أخطائي»."]
     alone = link("⚡ تدرب وحدك", f"https://t.me/{(await bot.me()).username}?start=m_quick")
     try:
         await turn()
-        await bot.send_message(contest["chat_id"], "\n".join(lines), message_thread_id=contest["thread_id"],
+        await bot.send_message(contest["chat_id"], rtl("\n".join(lines)), message_thread_id=contest["thread_id"],
                                reply_markup=kb(btn("🚀 سشن دراسي", "rc_new"), [btn("🔄 مسابقة ثانية", "rq_new"), alone]))
     except TelegramAPIError as error:
         log.warning("نتيجة المسابقة ما نزلت بالكروب %s: %s", contest["chat_id"], error)

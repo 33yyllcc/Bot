@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery
 from bot import clock, groups, invites, points
 from bot.database import db
 from bot.kept import kept
-from bot.ui import HOME, btn, count, esc, kb, short_name, show
+from bot.ui import HOME, btn, count, kb, nick, rtl, short_name, show
 
 router = Router()
 
@@ -83,9 +83,9 @@ async def board(call: CallbackQuery, user) -> None:
     rows = await ranking(kind)
     lines = [f"🏆 <b>{titles[kind]}</b> 🇮🇶", ""]
     for place, row in enumerate(rows):
-        name = esc(row["name"] if kind == "groups" else short_name(row["name"]))
+        name = nick(row["name"], 40) if kind == "groups" else nick(short_name(row["name"]), 30)
         mark = MEDALS[place] if place < 3 else f"{place + 1}."
-        mine = " ← إنت" if kind != "groups" and row["id"] == user["user_id"] else ""
+        mine = " (إنت)" if kind != "groups" and row["id"] == user["user_id"] else ""
         lines.append(f"{mark} {name} · <b>{count(row['total'], UNITS.get(kind, 'point'))}</b>{mine}")
     if not rows:
         lines.append("المراكز كلها فارغة. تكون أول واحد؟")
@@ -95,4 +95,4 @@ async def board(call: CallbackQuery, user) -> None:
              for key, name in tabs]
     action = (btn("🎁 ادعُ ربعك", "invite_menu") if kind == "invites"
               else btn("🤝 مجموعتي", "group_menu") if kind == "groups" else btn("📝 أجمع نقاط", "exams_menu"))
-    await show(call, "\n".join(lines), kb(cells[:2], action, cells[2:], btn("👥 توب السشنات", "rooms_top"), HOME))
+    await show(call, rtl("\n".join(lines)), kb(cells[:2], action, cells[2:], btn("👥 توب السشنات", "rooms_top"), HOME))

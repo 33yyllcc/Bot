@@ -16,7 +16,7 @@ from bot import chats, clock, people, points, rooms
 from bot.broadcaster import in_background, send_paced, turn
 from bot.database import db
 from bot.store import store
-from bot.ui import HOME, RED, bar, btn, count, duration, esc, hour_tag, kb, link, live_tag, with_effect
+from bot.ui import HOME, RED, bar, btn, count, duration, esc, hour_tag, kb, link, live_tag, nick, rtl, with_effect
 
 log = logging.getLogger(__name__)
 
@@ -70,25 +70,52 @@ def head_of(room) -> list[str]:
     return lines
 
 
-def phase_lines(room, private: bool = False) -> list[str]:
-    """شنو دا يصير هسه. بالخاص الوقت الباقي يحسبه تليگرام وحده، لأن الرسالة ما تتعدل كل دقيقة."""
-    left = rooms.left_of(room)
-    minutes, phase = count(-(-left // 60), "minute"), room["phase"]
-    turn_of = f"الجولة {room['round']} من {room['rounds']}" if room["rounds"] > 1 else ""
-    plan = f"📖 {plan_text(room['study'], room['rest'], room['rounds'])}"
+def plan_lines(room) -> list[str]:
+    """وقت الدراسة والاستراحة، كل واحد بسطره."""
+    many = room["rounds"] > 1
+    lines = [f"📖 الدراسة: <b>{count(room['study'], 'minute')}</b>" + (" بكل جولة" if many else "")]
+    if many:
+        lines.append(f"☕ الاستراحة: <b>{count(room['rest'], 'minute')}</b>" if room["rest"] else "☕ بدون استراحة")
+    return lines
+
+
+def studied_of(room) -> int:
+    """كم ثانية درسوا بالسشن لحد هسه."""
+    running = min(clock.epoch(), room["ends_at"]) - room["phase_at"] if room["phase"] == "study" else 0
+    return (room["studied_s"] or 0) + max(running, 0)
+
+
+def phase_lines(room, private: bool = False, mine: dict | None = None) -> list[str]:
+    """فوگ البطاقة: شنو دا يصير هسه، شگد باقي، شگد صار، والخطة.
+
+    بالخاص الوقت الباقي يحسبه تليگرام وحده، لأن الرسالة ما تتعدل كل دقيقة. mine: دقايق الطالب نفسه.
+    """
+    left, phase = rooms.left_of(room), room["phase"]
+    minutes = count(-(-left // 60), "minute")
     if phase == "wait":
         if not room["ends_at"]:
-            return ["⏳ <b>يبدي أول ما يدخل واحد</b>" if room["kind"] == "group" else "⏳ <b>ينتظر البداية</b>", plan]
-        when = f"⏰ <b>يبدي الساعة {hour_tag(room['ends_at'])}</b>" if left > 15 * 60 else f"⏳ <b>يبدي بعد {minutes}</b>"
-        return [when, plan]
+            when = "⏳ <b>يبدي أول ما يدخل واحد</b>" if room["kind"] == "group" else "⏳ <b>ينتظر البداية</b>"
+        else:
+            when = (f"⏰ <b>يبدي الساعة {hour_tag(room['ends_at'])}</b>" if left > 15 * 60
+                    else f"⏳ <b>يبدي بعد {minutes}</b>")
+        return [when, "", *plan_lines(room), *([f"🔁 الجولات: <b>{room['rounds']}</b>"] if room["rounds"] > 1 else [])]
+    lines = [{"study": "📖 <b>دراسة</b>", "rest": "☕ <b>استراحة</b>", "paused": "⏸ <b>واگف شوية</b>"}[phase]]
     if phase == "paused":
-        return ["⏸ <b>واگف شوية</b>" + (f" · {turn_of}" if turn_of else ""), f"⏳ باقي من المرحلة {minutes}"]
-    ends = f"⏳ يخلص {live_tag(room['ends_at'])}" if private else f"⏳ باقي {minutes} ({hour_tag(room['ends_at'])})"
-    done = bar(room["span"] - left, room["span"], 14)
-    if phase == "study":
-        return ["📖 <b>دراسة</b>" + (f" · {turn_of}" if turn_of else ""), done, ends]
-    after = "وبعدها نكمل نفس الجولة" if room["after_s"] else f"وبعدها الجولة {room['round'] + 1} من {room['rounds']}"
-    return ["☕ <b>استراحة</b>", done, ends, f"<i>{after}</i>"]
+        lines += ["", f"⏳ باقي من المرحلة: <b>{minutes}</b>"]
+    else:
+        lines += [bar(room["span"] - left, room["span"], 12), "",
+                  f"⏳ يخلص: <b>{live_tag(room['ends_at'])}</b>" if private
+                  else f"⏳ الباقي: <b>{minutes}</b> ({hour_tag(room['ends_at'])})"]
+    if mine:
+        lines.append(f"⏱ صارلك: <b>{duration(mine['minutes'])}</b>" if mine["minutes"] else "⏱ صارلك: <b>توك بديت</b>")
+    elif (done := studied_of(room) // 60) and room["kind"] != "library":
+        lines.append(f"⏱ صارلهم يدرسون: <b>{duration(done)}</b>")
+    if room["rounds"] > 1:
+        then = ""
+        if phase == "rest":
+            then = " · نكملها بعد الاستراحة" if room["after_s"] else f" · الجاية {room['round'] + 1}"
+        lines.append(f"🔁 الجولة: <b>{room['round']} من {room['rounds']}</b>{then}")
+    return lines + plan_lines(room)
 
 
 def power_line(room, total: int) -> str | None:
@@ -96,7 +123,7 @@ def power_line(room, total: int) -> str | None:
         return None
     tier, coming = rooms.tier_of(total)
     line = f"💪 {tier.icon} <b>تير {tier.letter}</b> · {total:,} دقيقة" if tier else f"💪 القوة: {total:,} دقيقة"
-    return line + (f"\n     باقي {coming.need - total:,} لتير {coming.letter} {coming.icon}" if coming else " 🔥")
+    return line + (f" (باقي {coming.need - total:,} لتير {coming.letter} {coming.icon})" if coming else " 🔥")
 
 
 def prize_line(room, total: int) -> str | None:
@@ -109,6 +136,7 @@ def prize_line(room, total: int) -> str | None:
 
 
 def people_lines(rows: list[dict], limit: int = SHOWN, me: int | None = None) -> list[str]:
+    """كل عضو بسطر: مركزه، اسمه، دقايقه، وعلاماته. كلهم من اليمين، عربي لو إنكليزي."""
     lines = []
     for place, row in enumerate(rows):
         if place >= limit and row["user_id"] != me:
@@ -116,11 +144,17 @@ def people_lines(rows: list[dict], limit: int = SHOWN, me: int | None = None) ->
         marks = "".join(mark for mark, on in (
             ("👮", row["admin"]), ("🔥", row["cheers"]), ("🎯", row["goal_done"]), ("😴", row["state"] == "idle")) if on)
         medal = MEDALS[place] if place < 3 and row["minutes"] else f"{place + 1}."
-        away = "" if row["here"] else " <i>(طلع)</i>"
-        lines.append(f"{medal} {esc(row['name'])}{' ' + marks if marks else ''} · {row['minutes']} د{away}"
-                     + (" ← إنت" if row["user_id"] == me else ""))
+        name = f"<b>{nick(row['name'])}</b>" + (" (إنت)" if row["user_id"] == me else "")
+        lines.append(" · ".join([f"{medal} {name}", *([f"{row['minutes']} د"] if row["minutes"] else []),
+                                 *([marks] if marks else []), *([] if row["here"] else ["<i>طلع</i>"])]))
     hidden = len(rows) - len(lines)
     return lines + ([f"<i>وياهم {count(hidden, 'student')}</i>"] if hidden > 0 else [])
+
+
+def people_block(rows: list[dict], limit: int = SHOWN, me: int | None = None) -> list[str]:
+    """الأسماء داخل إطار وحدها، تحت تفاصيل السشن."""
+    lines = people_lines(rows, limit, me)
+    return [f"<blockquote>{chr(10).join(lines)}</blockquote>"] if lines else []
 
 
 def result_lines(room, rows: list[dict], me: int | None = None, limit: int = 5) -> list[str]:
@@ -132,7 +166,7 @@ def result_lines(room, rows: list[dict], me: int | None = None, limit: int = 5) 
     if (power := power_line(room, room["minutes"])) and room["minutes"]:
         lines.append(power)
     if rows and room["minutes"]:
-        lines += ["", "🏅 <b>الأكثر تفاعل</b>", *people_lines([dict(row) | {"here": True} for row in rows], limit, me)]
+        lines += ["", "🏅 <b>الأكثر تفاعل</b>", *people_block([dict(row) | {"here": True} for row in rows], limit, me)]
     finished = [row for row in rows if row["finished"]]
     if finished and me is None:
         prize = max(row["bonus"] for row in finished)
@@ -141,33 +175,37 @@ def result_lines(room, rows: list[dict], me: int | None = None, limit: int = 5) 
     return lines
 
 
+def more_lines(room, total: int) -> list[str]:
+    """قوة السشن وجائزته: آخر التفاصيل اللي فوگ."""
+    lines = [line for line in (power_line(room, total) if room["began_at"] else None, prize_line(room, total)) if line]
+    return ["", *lines] if lines else []
+
+
+def crowd_lines(room, here: list[dict], limit: int = SHOWN, me: int | None = None) -> list[str]:
+    cheers = f" · 🔥 {room['cheers']}" if room["cheers"] else ""
+    return [f"👥 <b>المشاركين هسه: {len(here)}</b>{cheers}", *people_block(here, limit, me)]
+
+
 # ---------------------------------------------------------------- البطاقة
 
 async def card(bot: Bot, room, rows: list[dict]) -> tuple[str, object]:
     """بطاقة الكروب: (الكلام، الأزرار)."""
     code, me = room["code"], await bot.me()
     if room["phase"] in rooms.OVER:
-        text = "\n".join(result_lines(room, rows))
+        text = rtl("\n".join(result_lines(room, rows)))
         if room["kind"] == "group":
             return text, kb([btn("🔁 سشن ثاني", "rc_new"), btn("🏆 توب الكروب", "rc_top")])
         return text, kb(link("➕ افتح سشن إلك ولربعك", f"https://t.me/{me.username}?start=m_rooms"))
     here, total = [row for row in rows if row["here"]], rooms.strength(rows)
-    cheers = f" · 🔥 {room['cheers']}" if room["cheers"] else ""
-    lines = [*head_of(room), "", *phase_lines(room), "",
-             f"👥 بالسشن هسه: <b>{len(here)}</b>{cheers}" if here else "👥 بعد محد دخل. تكون أول واحد؟"]
-    if room["began_at"] and (power := power_line(room, total)):
-        lines.append(power)
-    if here:
-        lines += ["", *people_lines(here)]
-    if prize := prize_line(room, total):
-        lines += ["", prize]
+    lines = [*head_of(room), "", *phase_lines(room), *more_lines(room, total), "",
+             *(crowd_lines(room, here) if here else ["👥 بعد محد دخل. تكون أول واحد؟"])]
     boss = None
     if room["kind"] == "group":  # الأدمنية يتحكمون من البطاقة نفسها
         boss = [btn("▶️ نبدي هسه", f"rc_go_{code}") if room["phase"] == "wait"
                 else btn("▶️ كمّل" if room["phase"] == "paused" else "⏸ وقفة", f"rc_hold_{code}"),
                 btn("➕ 5 دقايق", f"rc_add_{code}") if room["phase"] != "wait" else None,
                 btn("⚙️ التحكم", f"rc_ctl_{code}")]
-    return "\n".join(lines), kb(
+    return rtl("\n".join(lines)), kb(
         btn("🙋 أدخل السشن", f"rc_in_{code}"),
         [btn("🔥 شجّعهم", f"rc_fire_{code}"),
          btn("✋ موجود" if room["phase"] == "rest" else "👤 وضعي", f"rc_me_{code}")] if room["began_at"] else None,
@@ -286,25 +324,18 @@ async def screen(bot: Bot, room, user_id: int, head: str | None = None, rows: li
     here, inside = [row for row in rows if row["here"]], bool(mine and mine["here"])
     total = rooms.strength(rows)
     lines = [head, ""] if head else []
-    lines += [*head_of(room), "", *phase_lines(room, private=True), ""]
-    lines.append(f"👥 بالسشن هسه: <b>{len(here)}</b>" + (f" · 🔥 {room['cheers']}" if room["cheers"] else ""))
-    if room["began_at"] and (power := power_line(room, total)):
-        lines.append(power)
-    if here:
-        lines += ["", *people_lines(here, 5, user_id)]
-    if inside:
-        lines += ["", f"⏱ دقايقك: <b>{mine['minutes']}</b>" + ("  😴 <i>عدّادك واگف، اضغط «موجود»</i>"
-                                                             if mine["state"] == "idle" else "")]
-        if mine["goal"]:
-            lines.append(f"🎯 هدفك: {esc(mine['goal'])}{' ✅' if mine['goal_done'] else ''}")
-    if prize := prize_line(room, total):
-        lines.append(prize)
+    lines += [*head_of(room), "", *phase_lines(room, True, mine if inside else None)]
+    if inside and mine["state"] == "idle":
+        lines.append("😴 <i>عدّادك واگف، اضغط «موجود»</i>")
+    if inside and mine["goal"]:
+        lines.append(f"🎯 هدفك: {esc(mine['goal'])}{' ✅' if mine['goal_done'] else ''}")
+    lines += [*more_lines(room, total), "", *crowd_lines(room, here, 10, user_id)]
     boss = await is_boss(bot, room, user_id)
     if not inside:
-        return "\n".join(lines), kb(btn("🙋 أدخل السشن", f"rp_in_{code}"),
-                                    btn("🎛 التحكم بالسشن", f"rm_ctl_{code}") if boss else None, HOME)
+        return rtl("\n".join(lines)), kb(btn("🙋 أدخل السشن", f"rp_in_{code}"),
+                                         btn("🎛 التحكم بالسشن", f"rm_ctl_{code}") if boss else None, HOME)
     here_button = btn("✋ موجود، أكمل وياكم", f"rp_here_{code}")
-    return "\n".join(lines), kb(
+    return rtl("\n".join(lines)), kb(
         here_button if room["phase"] == "rest" or mine["state"] == "idle" else btn("🔄 شگد باقي؟", f"rp_see_{code}"),
         [btn("🔥 شجّعهم", f"rp_fire_{code}"), btn("🎯 هدفي", f"rp_goal_{code}")],
         btn("📤 جيب ربعك للسشن", f"rp_share_{code}"),
@@ -316,7 +347,7 @@ async def result(room, rows: list[dict], mine: dict | None) -> tuple[str, object
     """النتيجة للطالب: شنو سوّى هو، وشلون چان السشن."""
     me, code = mine["user_id"] if mine else None, room["code"]
     if not mine or room["phase"] == "cancelled":
-        return "\n".join(result_lines(room, rows, me)), kb(btn("👥 السشنات", "rooms_menu"), HOME)
+        return rtl("\n".join(result_lines(room, rows, me))), kb(btn("👥 السشنات", "rooms_menu"), HOME)
     lines = ["🎉 <b>عاشت إيدك!</b>" if mine["finished"] else "👏 <b>خلص السشن</b>", ""]
     gains = [f"⏱ درست <b>{count(mine['minutes'], 'minute')}</b>"]
     if mine["points"]:
@@ -327,12 +358,10 @@ async def result(room, rows: list[dict], mine: dict | None) -> tuple[str, object
     asks = mine["goal"] and not mine["goal_done"]
     if mine["goal"]:
         lines += ["", f"🎯 هدفك: {esc(mine['goal'])}{'' if asks else ' ✅'}"]
-    user = await people.get(me)
     again = room["kind"] in ("bot", "team") and room["host_id"] == me
-    return "\n".join(lines), kb(
+    return rtl("\n".join(lines)), kb(
         btn("✅ كملت هدفي", f"rp_done_{code}") if asks else None,
         btn("🔁 سشن ثاني بنفس الخطة", f"rm_again_{code}") if again else None,
-        btn("📝 كمّل تسجيلك واحفظ نقاطك", "start_journey") if user and not user["is_registered"] else None,
         [btn("🏆 توب السشنات", "rooms_top"), HOME])
 
 

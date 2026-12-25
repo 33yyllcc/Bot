@@ -259,6 +259,11 @@ class FakeTelegram(BaseSession):
         return message if name != "CopyMessage" else t.MessageId(message_id=message_id)
 
 
+def seen(text: str) -> str:
+    """الكلام مثل ما يبين: بدون علامات الاتجاه المخفية."""
+    return text.translate({0x200F: None, 0x2068: None, 0x2069: None})
+
+
 class Phone:
     """تلفون طالب: يكتب، ويضغط الزر من اسمه مثل ما يشوفه."""
 
@@ -273,14 +278,14 @@ class Phone:
     @property
     def screen(self) -> str:
         last = self.messages[-1]
-        return last.text or last.caption or ""
+        return seen(last.text or last.caption or "")
 
     @property
     def alerts(self) -> list[str]:
         return self.world.tg.alerts.get(self.id, [])
 
     def everything(self) -> str:
-        return "\n".join((m.text or m.caption or "") for m in self.messages)
+        return seen("\n".join((m.text or m.caption or "") for m in self.messages))
 
     def found(self, words: str) -> t.Message:
         """آخر رسالة بيها هالكلام (ممكن وراها رسالة أوسمة)."""
@@ -356,7 +361,7 @@ class Group:
 
     @property
     def screen(self) -> str:
-        return (self.messages[-1].text or "") if self.messages else ""
+        return seen(self.messages[-1].text or "") if self.messages else ""
 
     def buttons(self) -> list[str]:
         markup = self.messages[-1].reply_markup if self.messages else None

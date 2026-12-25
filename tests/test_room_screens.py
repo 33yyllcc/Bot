@@ -32,7 +32,7 @@ async def test_open_share_and_run_a_session(world, ali, hands):
     assert "Hasan</b> دخل «سشن Ali»" in ali.screen
     await ali.tap("ابدي السشن")
     await world.settle()
-    assert "بدا السشن" in hasan.screen and "الجولة 1 من 4" in hasan.screen
+    assert "بدا السشن" in hasan.screen and "الجولة: <b>1 من 4</b>" in hasan.screen
     assert "بدا السشن" not in hasan.messages[-2].text  # القديمة انمسحت، وبقت شاشة وحدة
     hands(25)
     await world.tick()
@@ -53,7 +53,14 @@ async def test_open_share_and_run_a_session(world, ali, hands):
     assert points == 6 + 12 + 4  # 100 دقيقة = 6، والإكمال 12، وتير C يزيد 4
 
 
-async def test_newcomer_enters_from_a_group_before_registering(world, ali, hands):
+async def signs_up(phone, name: str) -> None:
+    await phone.tap("نبدي")
+    await phone.say(name)
+    await phone.say("15/08/2008")
+    await phone.tap("إي، بيّنه")
+
+
+async def test_nobody_enters_before_registering_and_subscribing(world, ali):
     await ali.say("/session")
     await ali.tap("افتح سشن جديد")
     await ali.tap("50/10")
@@ -61,35 +68,27 @@ async def test_newcomer_enters_from_a_group_before_registering(world, ali, hands
     await db.run("INSERT INTO channels (channel_id, url, title) VALUES ('-100', 'https://t.me/x', 'قناتنا')")
     stranger = world.phone(77, "مريم")
     world.tg.inline["CARD"] = ("x", None)
-    assert await world.pressed(stranger, f"rc_in_{code}", inline_message_id="CARD") == (
-        f"https://t.me/bait_test_bot?start=s_{code}")
+
+    async def inside() -> bool:
+        return bool(await db.value("SELECT 1 FROM room_people WHERE user_id = 77 AND state = 'in'"))
+
+    link = f"https://t.me/bait_test_bot?start=s_{code}"
+    assert await world.pressed(stranger, f"rc_in_{code}", inline_message_id="CARD") == link
     await stranger.say(f"/start s_{code}")
-    assert "تم الاشتراك" in str([b.text for b in stranger.buttons()])
+    assert "السشن ينتظرك" in stranger.screen and not await inside()
+    for data in (f"rp_in_{code}", f"rp_see_{code}", f"rp_goal_{code}", "verify_final"):
+        await stranger.press(data)
+        assert "السشن ينتظرك" in stranger.screen and not await inside()
+    # يعرفه البوت بس بعده ما سجل: زر الكروب يرجعه للبوت
+    assert await world.pressed(stranger, f"rc_in_{code}", inline_message_id="CARD") == link and not await inside()
+    await signs_up(stranger, "مريم علي حسين")
+    assert "تم الاشتراك" in str([b.text for b in stranger.buttons()]) and not await inside()
+    assert await world.pressed(stranger, f"rc_in_{code}", inline_message_id="CARD") == link and not await inside()
+    await stranger.tap("تم الاشتراك")
+    assert not await inside()
     world.tg.members["-100"] = {77}
     await stranger.tap("تم الاشتراك")
-    assert "دخلت السشن" in stranger.screen and not (await people.get(77))["is_registered"]
-    await ali.tap("ابدي السشن")
-    await world.settle()
-    hands(50)
-    await world.tick()
-    await stranger.tap("موجود")
-    await stranger.tap("هدفي")
-    await stranger.say("أخلص الفصل الأول")
-    assert "انحفظ هدفك" in stranger.screen
-    hands(10)
-    await world.tick()
-    hands(50)
-    await world.tick()
-    assert "كمّل تسجيلك" in str([b.text for b in stranger.buttons()]) and "أخلص الفصل الأول" in stranger.screen
-    await stranger.tap("كملت هدفي")
-    assert "✅" in stranger.screen
-    await stranger.tap("توب السشنات")  # باقي البوت يحتاج تسجيل
-    assert "نبدي" in str([b.text for b in stranger.buttons()])
-    await stranger.tap("نبدي")
-    await stranger.say("مريم علي حسين")
-    await stranger.say("15/08/2008")
-    await stranger.tap("إي، بيّنه")
-    assert (await people.get(77))["total_points"] >= 6 and (await people.get(77))["invited_by"] == 10
+    assert "دخلت السشن" in stranger.found("دخلت السشن").text and await inside()
     assert "سجل من رابطك" in ali.everything()  # اللي جاب ناس من سشنه تنحسبله دعوة
 
 
@@ -100,8 +99,52 @@ async def test_joins_alone_after_subscribing(world, ali):
     await db.run("INSERT INTO channels (channel_id, url, title) VALUES ('-100', 'https://t.me/x', 'قناتنا')")
     stranger = world.phone(77, "مريم")
     await stranger.say(f"/start s_{await code_of()}")
+    await signs_up(stranger, "مريم علي حسين")
     await world.moved("-100", 77)
-    assert "دخلت السشن" in stranger.screen
+    assert "دخلت السشن" in stranger.everything()
+
+
+async def test_leaving_the_channel_leaves_the_session(world, ali, hands):
+    await db.run("INSERT INTO channels (channel_id, url, title) VALUES ('-100', 'https://t.me/x', 'قناتنا')")
+    world.tg.members["-100"] = {10, 11}
+    hasan = await student(world, 11, "Hasan")
+    await ali.say("/session")
+    await ali.tap("افتح سشن جديد")
+    await ali.tap("50/10")
+    code = await code_of()
+    await hasan.press(f"rp_in_{code}")
+    await ali.press(f"rm_do_{code}_go")
+    await world.settle()
+    hands(20)
+    await world.moved("-100", 11, joined=False)
+    row = await db.one("SELECT state, seconds FROM room_people WHERE user_id = 11")
+    assert row["state"] == "out" and row["seconds"] == 20 * 60  # دقايقه محفوظة
+    assert "للمشتركين بالقنوات بس" in hasan.everything() and "تم الاشتراك" in str([b.text for b in hasan.buttons()])
+    assert await db.value("SELECT state FROM room_people WHERE user_id = 10") == "in"
+    await hasan.press(f"rp_in_{code}")
+    assert await db.value("SELECT state FROM room_people WHERE user_id = 11") == "out"
+    await world.moved("-100", 11)  # اشترك من جديد: يرجع وحده
+    assert await db.value("SELECT state FROM room_people WHERE user_id = 11") == "in"
+
+
+async def test_names_line_up_from_the_right(world, ali):
+    """اسم عربي وإنكليزي ومزخرف: كل سطر يبدي من اليمين، والاسم معزول ما يخربط الدقايق."""
+    await ali.say("/session")
+    await ali.tap("افتح سشن جديد")
+    await ali.tap("50/10")
+    code = await code_of()
+    for user_id, name in ((11, "Hasan <b>"), (12, "\u202e𝓢𝓪𝓻𝓪\u0336"), (13, "\u2800\u3164"), (14, "زينب")):
+        await (await student(world, user_id, name)).press(f"rp_in_{code}")
+    await ali.press(f"rp_see_{code}")
+    text = ali.messages[-1].text
+    assert all(line.removeprefix("<blockquote>").startswith("\u200f") for line in text.split("\n") if line)
+    top, _, people_part = text.partition("<blockquote>")
+    assert "الدراسة: <b>50 دقيقة</b>" in top and "الاستراحة: <b>10 دقايق</b>" in top and "المشاركين هسه: 5" in top
+    assert people_part.endswith("</blockquote>") and "\u202e" not in text
+    for name in ("Hasan &lt;b&gt;", "Sara", "طالب", "زينب"):
+        assert f"<b>\u2068{name}\u2069</b>" in people_part
+    await ali.press(f"rp_who_{code}")
+    assert "<blockquote>\u200f1. " in ali.messages[-1].text
 
 
 async def test_group_session_from_the_words(world, ali, hands):
@@ -113,7 +156,7 @@ async def test_group_session_from_the_words(world, ali, hands):
     assert len(group.messages) == 1
     await group.say(ali, "سشن دراسي كيمياء 50 10 2")
     assert "سشن كروب السادس" in group.screen and "الكيمياء" in group.screen and "يبدي بعد دقيقتين" in group.screen
-    assert "بالسشن هسه: <b>1</b>" in group.screen and "Ali" in group.screen  # اللي كتبها دخل وحده
+    assert "المشاركين هسه: 1</b>" in group.screen and "Ali" in group.screen  # اللي كتبها دخل وحده
     assert "دخلت السشن" in ali.screen
     hasan = await student(world, 11, "Hasan")
     assert "دخلت السشن" in await group.press(hasan, "أدخل السشن")
@@ -128,7 +171,7 @@ async def test_group_session_from_the_words(world, ali, hands):
     assert "واگف شوية" in await group.say(boss, "وقف السشن")
     assert "واگف أصلاً" in await group.say(boss, "وگف السشن")
     await group.say(boss, "كمل السشن")
-    assert "الجولة 1 من 2" in group.screen
+    assert "الجولة: <b>1 من 2</b>" in group.screen
     assert "زاد 10 دقايق" in await group.say(boss, "زيد السشن 10")
     assert (await group.press(boss, "التحكم")).startswith("https://t.me/bait_test_bot?start=c_")
     await boss.say(f"/start c_{await code_of('group')}")
@@ -178,7 +221,7 @@ async def test_group_settings_and_daily(world, ali, hands):
     await hasan.say(f"/start k_{group.id}")
     assert "لأدمنية الكروب بس" in hasan.screen
     await group.say(ali, "سشن دراسي")
-    assert "الجولة 1 من 3" in group.screen and "باقي 40 دقيقة" in group.screen
+    assert "الجولة: <b>1 من 3</b>" in group.screen and "الباقي: <b>40 دقيقة</b>" in group.screen
 
 
 async def test_inline_card_stays_alive(world, ali, hands):
@@ -257,7 +300,7 @@ async def test_the_host_controls_everything(world, ali, hands):
     await hasan.tap("انطيهم استراحة")
     await hasan.tap("10 دقايق")
     await world.settle()
-    assert "استراحة" in sara.screen and "نكمل نفس الجولة" in sara.screen
+    assert "استراحة" in sara.screen and "نكملها بعد الاستراحة" in sara.screen
     await hasan.press(f"rm_ctl_{code}")
     await hasan.tap("خلصت الاستراحة")
     await world.settle()

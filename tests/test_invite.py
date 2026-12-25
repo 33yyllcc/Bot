@@ -35,7 +35,7 @@ async def test_invite_link_rewards_both_once(world, ali):
     assert await db.value("SELECT invited_by FROM users WHERE user_id = 10") is None
     await ali.press("invite_menu")
     assert "دعوت: <b>طالب واحد</b>" in ali.screen and "كسبت: <b>10 نقاط</b>" in ali.screen
-    assert "أكثر الداعين" in await ali.press("leaderboard_invites") and "دعوة وحدة</b> ← إنت" in ali.screen
+    assert "أكثر الداعين" in await ali.press("leaderboard_invites") and "دعوة وحدة</b> (إنت)" in ali.screen
 
 
 async def test_bad_links_count_nothing_and_the_code_hides_the_account(world, ali):

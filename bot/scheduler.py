@@ -13,7 +13,7 @@ from bot.config import config
 from bot.database import db
 from bot.handlers import telegram_groups
 from bot.store import store
-from bot.ui import HOME, btn, count, esc, kb, notify, send_long, short_name
+from bot.ui import HOME, btn, count, esc, kb, nick, notify, rtl, send_long, short_name
 
 log = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ async def champions(bot: Bot) -> None:
     if not top:
         return
     lines = ["🏆 <b>أبطال هالأسبوع</b> 🇮🇶", ""]
-    lines += [f"{medal} {esc(short_name(row['name']))} · <b>{count(row['total'], 'point')}</b>"
+    lines += [f"{medal} {nick(short_name(row['name']), 30)} · <b>{count(row['total'], 'point')}</b>"
               for medal, row in zip("🥇🥈🥉", top, strict=False)]
     if best := await rooms.top(7, 1):
         tier = rooms.tier_of(best[0]["minutes"])[0]
@@ -153,7 +153,7 @@ async def champions(bot: Bot) -> None:
     users = [row["user_id"] for row in await db.all(
         "SELECT user_id FROM users WHERE daily_alerts = 1 AND is_registered = 1 AND is_blocked = 0")]
     await send_paced(bot, users, lambda user_id: bot.send_message(
-        user_id, "\n".join(lines), reply_markup=kb(
+        user_id, rtl("\n".join(lines)), reply_markup=kb(
             btn("👥 سشن جماعي", "rooms_menu"),
             [btn("🏆 شوف مركزك", "leaderboard_week"), btn("🎁 ادعُ ربعك", "invite_menu")])))
 

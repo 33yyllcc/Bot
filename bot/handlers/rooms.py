@@ -32,9 +32,11 @@ from bot.ui import (
     hour_text,
     kb,
     link,
+    nick,
     notify,
     number_in,
     react,
+    rtl,
     show,
     time_in,
     toast,
@@ -244,7 +246,7 @@ async def arrived(bot: Bot, room, user_id: int, name: str) -> None:
     others = await db.value(
         "SELECT COUNT(*) FROM room_people WHERE room_id = ? AND user_id != ? AND state = 'in'", room["id"], host)
     if others in (1, 2, 3, 5, 10, 20, 50, 100):
-        await notify(bot, host, f"🙋 <b>{esc(name)}</b> دخل «{esc(name_of(room))}». صاروا {count(others, 'student')} وياك.",
+        await notify(bot, host, f"🙋 <b>{nick(name)}</b> دخل «{esc(name_of(room))}». صاروا {count(others, 'student')} وياك.",
                      kb(btn("▶️ ابدي السشن", f"rm_do_{room['code']}_go"), btn("📤 جيب بعد", f"rp_share_{room['code']}")))
 
 
@@ -366,10 +368,10 @@ async def who(call: CallbackQuery) -> None:
     rows = await rooms.crowd(room)
     here = [row for row in rows if row["here"]]
     boss = await room_board.is_boss(call.bot, room, call.from_user.id)
-    lines = [f"👥 <b>{esc(name_of(room))}</b>", f"داخل هسه: {count(len(here), 'student')}", "",
-             *(room_board.people_lines(rows, 25, call.from_user.id) or ["بعد محد دخل."]), "",
+    lines = [f"👥 <b>{esc(name_of(room))}</b>", f"داخل هسه: {count(len(here), 'student')}" if here else "محد داخل هسه.", "",
+             *(room_board.people_block(rows, 25, call.from_user.id) or ["بعد محد دخل."]), "",
              "<i>👮 مشرف · 🔥 يشجع · 🎯 كمل هدفه · 😴 ما بين منه شي</i>"]
-    await show(call, "\n".join(lines), kb(
+    await show(call, rtl("\n".join(lines)), kb(
         btn("🎛 اختار واحد", f"rm_who_{room['code']}_0") if boss and here else None,
         back(f"rp_see_{room['code']}", "⬅️ السشن")))
 
@@ -418,7 +420,7 @@ async def panel(event, bot: Bot, room, note: str | None = None) -> None:
                   [btn("📣 رسالة للكل", f"rm_say_{code}"), btn("👥 الموجودين", f"rm_who_{code}_0")],
                   btn("✏️ عدّل السشن", f"rm_fix_{code}"), [helpers, share],
                   [btn("⏭ المرحلة الجاية", f"rm_do_{code}_skip") if phase == "study" else None, lock]]
-    await show(event, "\n".join(lines), kb(
+    await show(event, rtl("\n".join(lines)), kb(
         *clocks,
         [btn("🏁 أنهيه", f"rm_end_{code}", RED) if room["began_at"] else None, btn("🗑 ألغيه", f"rm_kill_{code}", RED)],
         back(f"rp_see_{code}", "⬅️ السشن")))
@@ -642,7 +644,7 @@ async def member(call: CallbackQuery) -> None:
         await toast(call, "هالشخص طلع من السشن", alert=True)
         return
     host = user_id == room["host_id"] and room["kind"] != "group"
-    lines = [f"👤 <b>{esc(row['name'])}</b>" + (" 👑 صاحب السشن" if host else " 👮 مشرف" if row["admin"] else ""), "",
+    lines = [f"👤 <b>{nick(row['name'], 30)}</b>" + (" 👑 صاحب السشن" if host else " 👮 مشرف" if row["admin"] else ""), "",
              f"⏱ درس {count(row['minutes'], 'minute') if row['minutes'] else 'بعد ما بدا'}",
              f"✋ حضور: {row['checks']} · 🔥 تشجيع: {row['cheers']}"]
     if row["goal"]:
@@ -732,7 +734,7 @@ async def got_say(message: Message, state: FSMContext, user) -> None:
     await db.run("""INSERT INTO counters (user_id, key, day, n) VALUES (?, 'room_say', '', ?)
                     ON CONFLICT(user_id, key, day) DO UPDATE SET n = excluded.n""", sender, clock.epoch())
     await state.clear()
-    head = f"📣 <b>{esc(clip(message.from_user.first_name, 30))}</b> · {esc(name_of(room))}"
+    head = rtl(f"📣 <b>{nick(message.from_user.first_name, 30)}</b> · {esc(name_of(room))}")
     markup = kb([btn("🔕 اكتم الرسايل", f"rp_mute_{room['code']}"), btn("🚩 بلّغ", f"rp_flag_{room['code']}_{sender}")])
     others = await listeners(room, sender)
     body = message.html_text if message.text or message.caption else ""
@@ -801,7 +803,7 @@ async def again(call: CallbackQuery, user) -> None:
     room = await rooms.create(user_id, old["title"], plan_of(old), old["kind"], team_id=old["team_id"], topic=old["topic"])
     await rooms.join(room["id"], user_id, clip(call.from_user.first_name, 20))
     others = [row["user_id"] for row in await rooms.crowd(old) if row["user_id"] != user_id and row["state"] == "in"]
-    text = f"🔁 <b>{esc(clip(call.from_user.first_name, 20))}</b> فتح «{esc(name_of(room))}» مرة ثانية. تدخل وياه؟"
+    text = f"🔁 <b>{nick(call.from_user.first_name)}</b> فتح «{esc(name_of(room))}» مرة ثانية. تدخل وياه؟"
     markup = kb(btn("🙋 أدخل السشن", f"rp_in_{room['code']}"))
     in_background(send_paced(call.bot, others, lambda uid: call.bot.send_message(uid, text, reply_markup=markup)))
     await share_screen(call, call.bot, await rooms.by_id(room["id"]), user_id, fresh=True)

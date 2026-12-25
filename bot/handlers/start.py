@@ -44,11 +44,6 @@ def goes_direct(user) -> bool:
     return (user["pending_link"] or "")[:2] in DIRECT
 
 
-def is_guest(user) -> bool:
-    """جاي من زر «أدخل السشن»: يدخله قبل ما يسجل، والتسجيل بعد ما يخلص."""
-    return not user["is_registered"] and (user["pending_link"] or "").startswith("s_")
-
-
 async def after_entry(event, bot: Bot, user) -> None:
     """بعد ما يدخل: أوسمته الجديدة، والرابط اللي جاي منه إذا أكو. (اللي واگف على شاشة الاشتراك ينتظر.)"""
     await points.celebrate(bot, user["user_id"])
@@ -93,7 +88,7 @@ async def start(message: Message, command: CommandObject, state: FSMContext, bot
     if payload[:2] in LINKS:
         await db.run("UPDATE users SET pending_link = ? WHERE user_id = ?", payload, user["user_id"])
     user = await people.get(user["user_id"])
-    if user["is_registered"] or is_guest(user):
+    if user["is_registered"]:
         await enter(message, bot, user, role)
     else:
         await screens.welcome(message, user)
@@ -158,7 +153,7 @@ async def finish(call: CallbackQuery, state: FSMContext, bot: Bot, user, role) -
 
 @router.callback_query(F.data == "verify_final")
 async def verify(call: CallbackQuery, bot: Bot, user, role) -> None:
-    if not user["is_registered"] and not role and not is_guest(user):
+    if not user["is_registered"] and not role:
         await screens.welcome(call, user)
         return
     left = [] if role else await membership.missing(bot, user["user_id"], fresh=True)

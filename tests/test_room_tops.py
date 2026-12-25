@@ -33,9 +33,10 @@ async def test_tops_tiers_and_the_page_of_a_session(world, ali):
     await ali.tap("شنو التير")
     assert "من 3,000 دقيقة" in ali.screen and "تير الكروب" in ali.screen
     await ali.press("rooms_top_people")
-    assert "🥇 طالب10" in ali.screen and "← إنت" in ali.screen and "طالب12" not in ali.screen and "طالب77" not in ali.screen
+    assert "🥇 طالب10" in ali.screen and "(إنت)" in ali.screen and "طالب12" not in ali.screen and "طالب77" not in ali.screen
     await ali.press(f"rooms_page_{big}")
-    assert "🥇 طالب10 · 1700 د ← إنت" in ali.screen and "🥈 طالب11" in ali.screen and "طالب12" not in ali.screen
+    assert "🥇 <b>طالب10</b> (إنت) · 1700 د" in ali.screen
+    assert "🥈 <b>طالب11</b>" in ali.screen and "طالب12" not in ali.screen
     assert "وياهم طالبين ما يحبون يبين اسمهم" in ali.screen and "تير S" in ali.screen
     assert not any("اخفيه" in b.text for b in ali.buttons())
     # المالك يخفي سشن اسمه مو مناسب

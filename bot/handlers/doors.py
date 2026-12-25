@@ -10,11 +10,11 @@ from aiogram.enums import ChatMemberStatus
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import ChatMemberUpdated
 
-from bot import chats, membership, people, screens
+from bot import chats, membership, people, room_board, rooms, screens
 from bot.config import config
 from bot.database import db
 from bot.handlers import telegram_groups
-from bot.handlers.start import after_entry, goes_direct, is_guest
+from bot.handlers.start import after_entry, goes_direct
 from bot.ui import Inbox, btn, esc, kb, notify
 
 router = Router()
@@ -30,6 +30,7 @@ async def member_moved(update: ChatMemberUpdated, bot: Bot) -> None:
     user_id = update.new_chat_member.user.id
     if not membership.inside(update.new_chat_member):
         membership.left_channel(user_id)
+        await out_of_room(bot, user_id)
         return
     if membership.inside(update.old_chat_member):
         return  # تغيرت صلاحيته بس
@@ -45,7 +46,7 @@ async def member_moved(update: ChatMemberUpdated, bot: Bot) -> None:
                                                 reply_markup=screens.join_keyboard(left))
         return
     user = await people.get(user_id)
-    if not user or not (user["is_registered"] or is_guest(user)):
+    if not user or not user["is_registered"]:
         return
     with contextlib.suppress(TelegramAPIError):
         await bot.delete_message(user_id, screen)
@@ -55,6 +56,23 @@ async def member_moved(update: ChatMemberUpdated, bot: Bot) -> None:
     text, markup = await screens.home_parts(user, await people.role_of(user_id))
     if await notify(bot, user_id, f"✅ <b>وصل اشتراكك، نورت!</b>\n\n{text}", markup, effect="heart"):
         await after_entry(Inbox(bot, user), bot, user)
+
+
+async def out_of_room(bot: Bot, user_id: int) -> None:
+    """طلع من قناة الاشتراك وهو بالسشن: يطلع منه، ودقايقه محفوظة، ويرجعله أول ما يشترك."""
+    room = await rooms.of_user(user_id)
+    if not room or await people.role_of(user_id):
+        return
+    left = await membership.missing(bot, user_id, fresh=True)
+    if not left:
+        return
+    await rooms.leave(room["id"], user_id)
+    room_board.refresh(room["id"])
+    await people.remember_link(user_id, f"s_{room['code']}")
+    if await notify(bot, user_id, f"🚪 <b>طلعت من {esc(room_board.name_of(room))}</b>\n\n"
+                                  "السشن للمشتركين بالقنوات بس، وإنت طلعت من قناتنا. دقايقك محفوظة، "
+                                  "واشترك من جديد وترجع للسشن مباشرة 👇"):
+        await screens.join(Inbox(bot, await people.get(user_id)), left)
 
 
 @router.my_chat_member()
