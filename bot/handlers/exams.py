@@ -15,7 +15,7 @@ from bot.ui import BLUE, HOME, LINE, RED, back, bar, btn, chunks, count, esc, fi
 router = Router()
 
 LETTERS = ("أ", "ب", "ج", "د")
-QUICK_A_DAY = 10  # نقاط الامتحان السريع باليوم
+QUICK_A_DAY = 5  # نقاط الامتحان السريع باليوم
 TOO_FAST = 1500  # ملي ثانية: محد يقرا السؤال وخياراته بأقل منها، فالضغط العشوائي ما يجمع نقاط
 SHORT = 24  # خيار أطول من هذا ينكتب بالرسالة، والزر يصير حرف
 TRACK = 12  # لحد هالعدد كل سؤال إله نقطة ملونة
@@ -163,13 +163,15 @@ async def answer(call: CallbackQuery, state: FSMContext, user) -> None:
             await db.run("UPDATE exams.scores_history SET score = ? WHERE id = ?", data["score"], data["row"])
         hasty = clock.millis() - data.get("asked", 0) < TOO_FAST
         if data["first"] and not hasty:
-            await points.award(user["user_id"], points.EXAM_POINT, "exam")
-            data["earned"] = data.get("earned", 0) + points.EXAM_POINT
+            data["fair"] = data.get("fair", 0) + 1
+            data["earned"] = data.get("earned", 0) + await points.award_pair(
+                user["user_id"], data["fair"], "exam", points.EXAM_POINTS_A_DAY)
         elif data.get("kind") == "quick" and not hasty:
-            data["earned"] += await points.award_capped(user["user_id"], 1, "quick", QUICK_A_DAY)
+            data["fair"] = data.get("fair", 0) + 1
+            data["earned"] += await points.award_pair(user["user_id"], data["fair"], "quick", QUICK_A_DAY)
         result = "✅ <b>صح!</b>" + (f"  🔥 {data['run']} ورا بعض" if data["run"] >= 3 else "")
         if hasty and (data["first"] or data.get("kind") == "quick"):
-            result += "\n⚡ <i>جاوبت قبل ما تقرا، فهذا بدون نقطة. على كيفك.</i>"
+            result += "\n⚡ <i>جاوبت قبل ما تقرا، فهذا ما ينحسب بالنقاط. على كيفك.</i>"
         if (gained := await mistakes.right(user["user_id"], question_id)) is not None:
             data["fixed"] = data.get("fixed", 0) + 1
             result += "\n🧠 جاوبته صح 3 مرات، وانشال من أخطائك." + (" ⭐ +1" if gained else "")

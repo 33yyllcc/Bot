@@ -28,7 +28,7 @@ START_IN = 8
 SILENT = 3  # أسئلة ورا بعض محد جاوبها: كافي
 LATE = 10 * 60  # البوت چان طافي كل هالوقت: المسابقة القديمة ما ترجع
 AGAIN = 2 * 60  # بين مسابقتين، إذا اللي طلبها مو أدمن
-A_DAY = 15  # نقاط المسابقات باليوم
+A_DAY = 10  # نقاط المسابقات باليوم
 PRIZE, CROWD = 3, 3  # هدية الأول إذا لعبوا 3 أو أكثر
 SHOWN = 10
 POLL_LIMIT = 300  # حروف سؤال الاستطلاع عند تليگرام
@@ -268,7 +268,7 @@ async def finish(bot: Bot, contest_id: int) -> None:
         if len(rows) > SHOWN:
             places.append(f"<i>ولعب وياهم {count(len(rows) - SHOWN, 'student')}</i>")
         lines += [f"<blockquote>{chr(10).join(places)}</blockquote>", "<i>✅ صح · ❌ غلط · ⚡ معدل سرعة الجواب</i>", LINE,
-                  "⭐ المسجل بالبوت ياخذ نقطة لكل جواب صح، وأسئلته الغلط تنتظره بـ «🧠 أخطائي»."]
+                  "⭐ المسجل بالبوت ياخذ نقطة لكل جوابين صح، وأسئلته الغلط تنتظره بـ «🧠 أخطائي»."]
     alone = link("⚡ تدرب وحدك", f"https://t.me/{(await bot.me()).username}?start=m_quick")
     try:
         await turn()
@@ -282,7 +282,7 @@ async def finish(bot: Bot, contest_id: int) -> None:
         if not user or not user["is_registered"] or user["banned"]:
             continue
         won = place == 0 and row["good"] and len(rows) >= CROWD
-        await points.award_capped(row["user_id"], row["good"] + (PRIZE if won else 0), "contest", A_DAY)
+        await points.award_capped(row["user_id"], row["good"] // points.PAIR + (PRIZE if won else 0), "contest", A_DAY)
         if won:
             await points.bump(row["user_id"], "contests_won", "")
         await points.celebrate(bot, row["user_id"])

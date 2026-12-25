@@ -40,13 +40,13 @@ async def last_plan(user_id: int) -> tuple[int, int] | None:
             min(max(row["rest_minutes"] or 0, REST_RANGE[0]), REST_RANGE[1]))
 
 
-async def credit(user_id: int, minutes: int, before: int = 0) -> int:
-    """يكتب الدقايق بتاريخ الطالب وينطي نقاطها. يرجع النقاط."""
+async def credit(user_id: int, minutes: int) -> int:
+    """يكتب الدقايق بتاريخ الطالب وينطي نقاطها. الدقايق المتفرقة باليوم تتجمع، فما تضيع. يرجع النقاط."""
     if minutes <= 0:
         return 0
     await db.run("INSERT INTO study_history (user_id, minutes_studied, session_date) VALUES (?, ?, ?)",
                  user_id, minutes, clock.day())
-    return await points.award_study(user_id, minutes, before)
+    return await points.award_study(user_id, minutes, await points.studied_today(user_id) - minutes)
 
 
 async def goal_line(user_id: int) -> str | None:

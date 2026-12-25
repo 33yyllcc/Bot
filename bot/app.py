@@ -16,7 +16,7 @@ from aiogram.exceptions import TelegramNetworkError, TelegramServerError, Telegr
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 from aiogram.types import CallbackQuery
 
-from bot import backup, broadcaster, calm, chats, commands, scheduler, updates, vault
+from bot import backup, broadcaster, calm, channel, chats, commands, scheduler, updates, vault
 from bot.config import config
 from bot.database import db
 from bot.handlers import build_router, telegram_groups
@@ -122,6 +122,7 @@ async def main() -> None:
             store.set(restart_by=None)
             await notify(bot, waiting, "✅ رجع البوت يشتغل.")
         updates.resume(bot)
+        broadcaster.in_background(channel.tell_updates(bot))
         log.info("البوت يشتغل. البيانات بـ %s", config.data_dir)
         await dp.start_polling(bot, allowed_updates=UPDATES, tasks_concurrency_limit=AT_ONCE)
     finally:

@@ -49,8 +49,8 @@ async def test_a_whole_session_from_start_to_prizes(world, hands):
     assert await rooms.tick() == [("done", room)] and await rooms.tick() == []
     done = await rooms.by_id(room)
     assert (done["phase"], done["minutes"], done["people"], done["studied_s"]) == ("done", 100, 2, 3000)
-    # 50 دقيقة = 3 نقاط دراسة، وجائزة الإكمال 6، وتير D يزيد 2
-    assert rooms.tier_of(100)[0].letter == "D" and await total_points(1) == 3 + 6 + 2
+    # 50 دقيقة = نقطة دراسة، وجائزة الإكمال 2. 100 دقيقة سوا بعدها ما توصل تير
+    assert rooms.tier_of(100)[0] is None and await total_points(1) == 1 + 2
     assert await db.value("SELECT SUM(minutes_studied) FROM study_history WHERE user_id = 1") == 50
     assert await rooms.of_user(1) is None
 
@@ -62,14 +62,14 @@ async def test_minutes_follow_the_person_not_the_clock(world, hands):
     hands(20)
     assert await rooms.join(room, c, "متأخر") == "in"
     hands(10)
-    assert await rooms.leave(room, b) == (30, 2)
+    assert await rooms.leave(room, b) == (30, 1)
     assert await rooms.leave(room, b) == (0, 0)  # طلع خلاص
     hands(20)
     await rooms.tick()
     rows = {row["user_id"]: row for row in await rooms.crowd(await rooms.by_id(room))}
     assert {user: row["minutes"] for user, row in rows.items()} == {1: 50, 2: 30, 3: 30}
     assert rows[1]["finished"] and not rows[2]["finished"] and not rows[3]["finished"]  # الجائزة للي حضر 80% وأكثر
-    assert await total_points(2) == 2 and await total_points(1) == 3 + 6 + 2
+    assert await total_points(2) == 1 and await total_points(1) == 1 + 2
 
 
 async def test_pause_rest_and_added_time_do_not_count_as_study(world, hands):
@@ -218,7 +218,7 @@ async def test_library_is_always_there(world, hands):
     await rooms.join(room["id"], b, "y")
     hands(20)
     await rooms.leave(room["id"], a)
-    assert await total_points(a) == 3
+    assert await total_points(a) == 1
     await rooms.leave(room["id"], b)
     await rooms.tick()
     hands(1)
@@ -259,25 +259,25 @@ async def test_edit_changes_the_coming_rounds(world, hands):
 
 
 async def test_tops_and_tiers(world, hands):
-    assert [rooms.tier_of(n)[0] and rooms.tier_of(n)[0].letter for n in (0, 60, 200, 500, 1200, 3000)] == [
-        None, "D", "C", "B", "A", "S"]
-    assert rooms.tier_of(0)[1].letter == "D" and rooms.tier_of(5000)[1] is None
+    assert [rooms.tier_of(n)[0] and rooms.tier_of(n)[0].letter for n in (149, 150, 500, 1500, 5000, 15000, 40000)] == [
+        None, "D", "C", "B", "A", "S", "SS"]
+    assert rooms.tier_of(0)[1].letter == "D" and rooms.tier_of(90000)[1] is None
     users = [await person(n) for n in range(1, 7)]
     await db.run("INSERT INTO chats (chat_id, title) VALUES (-5, 'كروب السادس'), (-6, 'الثاني')")
     big = await opened((50, 0, 1), *users[:5], kind="group", chat_id=-5)
     await rooms.begin(big)
     hands(50)
     await rooms.tick()
-    small = await opened((60, 0, 1), users[5], kind="group", chat_id=-6)
+    small = await opened((160, 0, 1), users[5], kind="group", chat_id=-6)
     await rooms.begin(small)
-    hands(60)
+    hands(160)
     await rooms.tick()
     running = await opened((180, 0, 1), users[0])
     await rooms.begin(running)
-    hands(70)
+    hands(175)
     assert [room["id"] for room in await rooms.top()] == [big, running, small]
-    assert [(row["chat_id"], row["minutes"]) for row in await rooms.top_chats()] == [(-5, 250), (-6, 60)]
-    assert await rooms.chat_week(-6) == (60, 2) and await rooms.chat_week(-7) == (0, 3)
+    assert [(row["chat_id"], row["minutes"]) for row in await rooms.top_chats()] == [(-5, 250), (-6, 160)]
+    assert await rooms.chat_week(-6) == (160, 2) and await rooms.chat_week(-7) == (0, 3)
     await rooms.edit(big, "hidden", 1)
     assert [room["id"] for room in await rooms.top()] == [running, small]
     hands(8 * 1440)
@@ -289,4 +289,4 @@ async def test_tops_and_tiers(world, hands):
 async def test_study_points_do_not_lose_the_remainder(world):
     await person(1)
     given = [await points.award_study(1, 25, before=25 * n) for n in range(4)]
-    assert given == [1, 2, 2, 1] and sum(given) == 100 // 15
+    assert given == [0, 1, 1, 1] and sum(given) == 100 // 30

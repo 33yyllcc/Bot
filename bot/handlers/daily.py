@@ -1,4 +1,4 @@
-"""تحدي اليوم: سؤال من الإدارة، جواب واحد لكل طالب، و5 نقاط للصح."""
+"""تحدي اليوم: سؤال من الإدارة، جواب واحد لكل طالب، ونقطتين للصح."""
 
 import random
 from datetime import UTC, datetime
@@ -87,11 +87,11 @@ async def answer(call: CallbackQuery, bot: Bot, user) -> None:
         saved = await db.run("INSERT OR IGNORE INTO daily_answers_log (user_id, q_id, is_correct) VALUES (?, ?, ?)",
                              user["user_id"], question["id"], int(good))
         if saved.rows and good:
-            await points.award(user["user_id"], question["points"] or 5, "daily")
+            await points.award(user["user_id"], points.DAILY_POINTS, "daily")
     if not saved.rows:
         await toast(call, "جاوبت هالتحدي قبل")
     elif good:
-        await toast(call, f"✅ صح! +{count(question['points'] or 5, 'point')}")
+        await toast(call, f"✅ صح! +{count(points.DAILY_POINTS, 'point')}")
     await display(call, question, user, "party" if saved.rows and good else None)
     if saved.rows:
         published = datetime.fromisoformat(str(question["created_at"])).replace(tzinfo=UTC)

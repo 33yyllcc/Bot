@@ -7,13 +7,17 @@ from bot.database import db
 from bot.kept import kept
 from bot.ui import HOME, btn, count, duration, kb, notify
 
-EXAM_POINT = 1  # لكل جواب صح بأول محاولة
-STUDY_MINUTES_PER_POINT = 15
-STUDY_POINTS_A_DAY = 16
+# النقاط صعبة بالقصد: السنة طويلة والسشنات هواية، فالألقاب تنراد لها شهور مو أيام. كل مصدر إله حد باليوم.
+PAIR = 2  # نقطة لكل جوابين صح (بالامتحان، السريع، والمسابقة)
+EXAM_POINTS_A_DAY = 20
+STUDY_MINUTES_PER_POINT = 30
+STUDY_POINTS_A_DAY = 10
+DAILY_POINTS = 2  # تحدي اليوم
 HARDEST_FOR = 600  # ثواني: أصعب امتحان ينحسب من كل محاولات الطلاب، فمو بكل مرة
-GOAL_POINTS = 5  # كمل هدف دراسة اليوم
+GOAL_POINTS = 2  # كمل هدف دراسة اليوم
 
-TITLES = [(0, "طالب سادس 🎒"), (100, "مشروع بطل 🦾"), (300, "قاهر الوزاري ⚔️"), (700, "أسطورة العراق 👑")]
+TITLES = [(0, "طالب سادس 🎒"), (150, "المجتهد ✏️"), (500, "مشروع بطل 🦾"), (1200, "صياد الدرجات 🎯"),
+          (2500, "قاهر الوزاري ⚔️"), (4500, "نخبة العراق 💎"), (7500, "أسطورة العراق 👑"), (12000, "ملك السادس 🔱")]
 
 BADGES = {
     "a1": ("🔥", "مشعل النار", "بديت أول ستريك"),
@@ -70,6 +74,8 @@ BADGES = {
     "a57": ("🃏", "الحافظ", "حفظت 50 بطاقة"),
     "a58": ("🏆", "بطل المسابقة", "فزت بمسابقة كروب لعبوا بيها 3 أو أكثر"),
     "a59": ("📆", "المخطِّط", "كملت خطة مادة كاملة"),
+    "a60": ("🏆", "بطل الأسبوع", "طلعت من أول 3 بنهاية أسبوع"),
+    "a61": ("🗓", "بطل الشهر", "طلعت من أول 3 بنهاية شهر"),
     "a44": ("💎", "الثمين", "10 أوسمة"),
     "a45": ("🏅", "المتوج", "20 وسام"),
     "a46": ("🌌", "العالمي", "30 وسام"),
@@ -131,10 +137,15 @@ async def award_capped(user_id: int, amount: int, reason: str, a_day: int) -> in
 async def award_study(user_id: int, minutes: int, before: int = 0) -> int:
     """نقاط الدراسة بحد يومي، حتى المؤقت المتروك ما يصير طريق للغش.
 
-    before: دقايق انحسبت قبل من نفس السشن، حتى الباقي من القسمة (10 دقايق من كل 25) ما يضيع بين الجولات.
+    before: دقايق انحسبت اليوم قبل هذني، حتى الباقي من القسمة (25 دقيقة من كل 30) ما يضيع بين الجولات.
     """
     earned = (before + minutes) // STUDY_MINUTES_PER_POINT - before // STUDY_MINUTES_PER_POINT
     return await award_capped(user_id, earned, "study", STUDY_POINTS_A_DAY)
+
+
+async def award_pair(user_id: int, good: int, reason: str, a_day: int) -> int:
+    """نقطة على كل ثاني جواب صح. good: كم جواب صح انحسب لحد هسه، وياه هذا."""
+    return await award_capped(user_id, 1, reason, a_day) if good and good % PAIR == 0 else 0
 
 
 async def studied_today(user_id: int) -> int:
@@ -293,10 +304,10 @@ async def promoted(user_id: int) -> str | None:
     """اللقب الجديد إذا نقاط الطالب عبرت عتبته من آخر مرة. أول مرة نسجل لقبه بس، بدون تبشير."""
     total = await db.value("SELECT total_points FROM users WHERE user_id = ?", user_id, default=0)
     level = sum(total >= need for need, _ in TITLES) - 1
-    known = await db.value("SELECT n FROM counters WHERE user_id = ? AND key = 'title' AND day = ''", user_id)
+    known = await db.value("SELECT n FROM counters WHERE user_id = ? AND key = 'rank' AND day = ''", user_id)
     if known != level:
         await db.run(
-            """INSERT INTO counters (user_id, key, day, n) VALUES (?, 'title', '', ?)
+            """INSERT INTO counters (user_id, key, day, n) VALUES (?, 'rank', '', ?)
                ON CONFLICT(user_id, key, day) DO UPDATE SET n = excluded.n""", user_id, level)
     return TITLES[level][1] if known is not None and level > known else None
 

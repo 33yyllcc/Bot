@@ -64,7 +64,8 @@ async def menu(call: CallbackQuery) -> None:
     await show(call, "⚙️ <b>إعدادات البوت</b>", kb(
         [btn("👋 الترحيب", "text_welcome"), btn("🏠 القائمة", "text_main")],
         [btn(f"📢 القنوات ({channels})", "set_channels"), btn("🔒 كليشة الاشتراك", "text_sub")],
-        btn("ℹ️ قسم «عن البوت»", "set_about_us"),
+        btn("📣 إدارة القناة", "hc_menu"),
+        [btn("⏳ العد التنازلي", "cd_menu"), btn("ℹ️ عن البوت", "set_about_us")],
         [btn("📅 يوم الوزاري", "date_exam"), btn("🎓 يوم النتائج", "date_results")],
         btn("🛡 حماية المحاضرات: شغّالة" if store.get("protect_files") else "🛡 حماية المحاضرات: طافية", "protect_menu"),
         back("owner_panel")))
@@ -319,10 +320,7 @@ async def add_offered(call: CallbackQuery, state: FSMContext, bot: Bot) -> None:
         await state.set_data({"channel": str(chat.id), "title": chat.title})
         await ask(call, state, Setup.channel_url, "🔗 القناة خاصة. دز رابط الدعوة مالتها.", "set_channels")
         return
-    await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
-                    ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title, goal = 0""",
-                 str(chat.id), link, clip(chat.title or "القناة", 50))
-    membership.reset()
+    await keep_channel(str(chat.id), link, chat.title)
     await show(call, f"✅ انضافت <b>{esc(chat.title or 'القناة')}</b>. من هسه لازم الطلاب يشتركون بيها.",
                kb(back("set_channels", "📢 القنوات")))
 
@@ -336,11 +334,16 @@ async def got_channel_url(message: Message, state: FSMContext) -> None:
     await _save_channel(message, state, data["channel"], url, data["title"])
 
 
-async def _save_channel(message: Message, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
+async def keep_channel(channel_id: str, url: str, title: str | None) -> None:
+    """القناة تصير اشتراك إجباري دائم."""
     await db.run("""INSERT INTO channels (channel_id, url, title) VALUES (?, ?, ?)
                     ON CONFLICT(channel_id) DO UPDATE SET url = excluded.url, title = excluded.title, goal = 0""",
                  channel_id, url, clip(title or "القناة", 50))
     membership.reset()
+
+
+async def _save_channel(message: Message, state: FSMContext, channel_id: str, url: str, title: str | None) -> None:
+    await keep_channel(channel_id, url, title)
     await state.clear()
     await message.answer(f"✅ انضافت <b>{esc(title or 'القناة')}</b>. من هسه لازم الطلاب يشتركون بيها.",
                          reply_markup=kb(back("set_channels", "📢 القنوات")))

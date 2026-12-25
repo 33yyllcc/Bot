@@ -9,6 +9,7 @@
 import asyncio
 import contextlib
 import logging
+import re
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatMemberStatus
@@ -26,7 +27,7 @@ from aiogram.types import (
     User,
 )
 
-from bot import chat_words, chats, clock, contests, invites, membership, people, room_board, rooms
+from bot import channel, chat_words, chats, clock, contests, countdowns, invites, membership, people, room_board, rooms
 from bot.broadcaster import in_background, turn
 from bot.database import db
 from bot.handlers import contest
@@ -443,6 +444,13 @@ async def found(query: InlineQuery, bot: Bot) -> None:
     user_id, asked = query.from_user.id, query.query.strip()
     wanted = [await rooms.get(asked)] if asked else [await rooms.of_user(user_id), *await rooms.hosted(user_id)]
     results, seen = [], set()
+    if (match := re.fullmatch(r"cd_(\d{1,9})", asked)) and await people.role_of(user_id) in (people.FOUNDER, people.OWNER):
+        wanted, row = [], await countdowns.get(int(match[1]))
+        if row and not row["done"]:
+            results.append(InlineQueryResultArticle(
+                id=f"cd:{row['id']}", title=f"⏳ {row['title']}", description="اضغط حتى ينزل العد هنا ويتجدد وحده",
+                input_message_content=InputTextMessageContent(message_text=countdowns.text_of(row)),
+                reply_markup=await channel.open_bot(bot)))
     for room in wanted:
         if not room or room["id"] in seen or room["phase"] in rooms.OVER or room["kind"] == "library":
             continue
@@ -469,3 +477,5 @@ async def sent_card(chosen: ChosenInlineResult) -> None:
     kind, _, code = chosen.result_id.partition(":")
     if kind == "room" and chosen.inline_message_id and (room := await rooms.get(code)):
         await room_board.keep_inline(room["id"], chosen.inline_message_id)
+    elif kind == "cd" and chosen.inline_message_id and await countdowns.get(int(code)):
+        await countdowns.keep_inline(int(code), chosen.inline_message_id)

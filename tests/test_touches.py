@@ -166,7 +166,7 @@ async def test_the_heart_has_a_second_chance(world, monkeypatch):
 async def test_new_title_is_announced_once(world, ali):
     await points.award(10, 150, "exam")
     await points.celebrate(world.bot, 10)
-    assert "لقب جديد: مشروع بطل" in ali.screen and effect_of(ali) == PARTY
+    assert "لقب جديد: المجتهد" in ali.screen and effect_of(ali) == PARTY
     count = len(ali.messages)
     await points.celebrate(world.bot, 10)
     assert len(ali.messages) == count

@@ -105,7 +105,7 @@ async def test_answers_faster_than_reading_give_no_points(world, ali, monkeypatc
     await ali.press(f"exam_go_{quiz}")
     data = await world.dp.storage.get_data(_key(world, 10))
     await ali.press(f"xa_{data['sid']}_0_{data['options'].index(data['right'])}")
-    assert "بدون نقطة" in ali.screen and "صح" in ali.screen
+    assert "ما ينحسب بالنقاط" in ali.screen and "صح" in ali.screen
     assert await db.value("SELECT total_points FROM users WHERE user_id = 10") == 0
     assert await db.value("SELECT score FROM scores_history WHERE user_id = 10") == 1  # الدرجة تنحسب
     monkeypatch.setattr(exams, "TOO_FAST", 0)

@@ -9,7 +9,7 @@ from bot import clock, people, room_board, rooms
 from bot.database import db
 from bot.kept import kept
 from bot.room_board import MEDALS, name_of
-from bot.ui import HOME, back, btn, clip, count, duration, esc, kb, nick, rtl, show, toast
+from bot.ui import HOME, LINE, back, btn, clip, count, duration, esc, kb, nick, rtl, show, toast
 
 router = Router()
 
@@ -84,14 +84,14 @@ async def top(call: CallbackQuery, user) -> None:
 
 @router.callback_query(F.data == "rooms_tiers")
 async def tiers(call: CallbackQuery) -> None:
-    lines = ["ℹ️ <b>شنو التير؟</b>", "",
+    lines = ["ℹ️ <b>شنو التير؟</b>", LINE,
              "قوة السشن = مجموع دقايق دراسة كل اللي بيه. يعني كل ما تدخلون أكثر وتدرسون أطول، يصعد التير، "
-             "وكل واحد يكمل للأخير ياخذ نقاط زيادة.", "", "<b>تير السشن</b>"]
+             "وكل واحد يكمل للأخير ياخذ نقاط زيادة.", LINE, "👥 <b>تير السشن</b>"]
     lines += [f"{tier.icon} <b>{tier.letter}</b>: من {tier.need:,} دقيقة · +{count(tier.bonus, 'point')} لكل واحد كمل"
               for tier in rooms.TIERS]
-    lines += ["", "<b>تير الكروب</b> (بأسبوع كامل)"]
+    lines += [LINE, "💬 <b>تير الكروب</b> (بأسبوع كامل)"]
     lines += [f"{tier.icon} <b>{tier.letter}</b>: من {tier.need:,} دقيقة" for tier in rooms.CHAT_TIERS]
-    lines += ["", "<i>مثال: 12 طالب درسوا 100 دقيقة = 1,200 دقيقة، تير A.</i>"]
+    lines += [LINE, "<i>مثال: 50 طالب درسوا 100 دقيقة = 5,000 دقيقة، تير A.</i>"]
     await show(call, "\n".join(lines), kb(back("rooms_top")))
 
 

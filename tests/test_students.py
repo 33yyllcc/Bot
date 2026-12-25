@@ -100,10 +100,10 @@ async def test_exam_counts_the_first_try_only(world, ali):
     await ali.press(f"exam_go_{quiz}")
     result = await solve(ali, 3, 4)
     assert "3 من 4" in result and "أخطائك" in result
-    assert (await user(10))["total_points"] == 3
+    assert (await user(10))["total_points"] == 1  # نقطة لكل جوابين صح
     await ali.press(f"exam_go_{quiz}")
     assert "4 من 4" in await solve(ali, 4, 4)
-    assert (await user(10))["total_points"] == 3
+    assert (await user(10))["total_points"] == 1
 
 
 async def test_exam_fast_taps_score_once(world, ali):
@@ -117,7 +117,8 @@ async def test_exam_fast_taps_score_once(world, ali):
     for _ in range(4):
         await ali.press(following)
     assert "سؤال 2 من 3" in ali.screen
-    assert (await user(10))["total_points"] == 1
+    assert (await user(10))["total_points"] == 0  # جواب واحد مو خمسة: خمسة چان نطوا نقطتين
+    assert await db.value("SELECT score FROM scores_history") == 1
 
 
 async def test_leaving_an_exam_uses_up_the_first_try(world, ali):
@@ -127,10 +128,9 @@ async def test_leaving_an_exam_uses_up_the_first_try(world, ali):
     sid = ali.buttons()[0].callback_data.split("_")[1]
     await ali.press(f"xq_{sid}")
     await ali.tap("إي، أنهي")
-    assert (await user(10))["total_points"] == 1
     await ali.press(f"exam_go_{quiz}")
     await solve(ali, 3, 3)
-    assert (await user(10))["total_points"] == 1
+    assert (await user(10))["total_points"] == 0
 
 
 async def test_double_start_keeps_the_first_try(world, ali):
@@ -138,7 +138,7 @@ async def test_double_start_keeps_the_first_try(world, ali):
     await ali.press(f"exam_go_{quiz}")
     await ali.press(f"exam_go_{quiz}")
     assert "2 من 2" in await solve(ali, 2, 2)
-    assert (await user(10))["total_points"] == 2
+    assert (await user(10))["total_points"] == 1
 
 
 async def test_interrupted_exam_can_be_finished(world, ali):
@@ -154,7 +154,7 @@ async def test_interrupted_exam_can_be_finished(world, ali):
     await ali.tap("أكمّل")
     assert "سؤال 2 من 3" in ali.screen
     assert "3 من 3" in await solve(ali, 3, 2)
-    assert (await user(10))["total_points"] == 3
+    assert (await user(10))["total_points"] == 1
     await ali.say("/menu")
     assert not [b for b in ali.buttons() if "كمّل" in b.text]
 
@@ -205,7 +205,9 @@ async def test_timer_runs_and_pays(world, ali):
     await db.run("UPDATE study_timers SET started_at = started_at - 1500, ends_at = ends_at - 1500")
     await study.tick(world.bot)
     assert (await db.value("SELECT SUM(minutes_studied) FROM study_history")) == 25
-    assert (await user(10))["total_points"] == 1
+    assert (await user(10))["total_points"] == 0
+    assert await study.credit(10, 25) == 1  # 25 + 25 باليوم تتجمع: عبرت الـ 30
+    await db.run("DELETE FROM study_history WHERE id = (SELECT MAX(id) FROM study_history)")
     await db.run("UPDATE study_timers SET ends_at = ends_at - 400")
     await study.tick(world.bot)
     await study.tick(world.bot)
@@ -229,7 +231,7 @@ async def test_timer_refuses_bad_numbers(world, ali, bad):
 async def test_study_points_have_a_daily_cap(world, ali):
     for _ in range(12):
         await points.award_study(10, 240)
-    assert (await user(10))["total_points"] == 16
+    assert (await user(10))["total_points"] == points.STUDY_POINTS_A_DAY
 
 
 # ---------------------------------------------------------------- المهام

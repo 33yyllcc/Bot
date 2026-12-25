@@ -85,6 +85,11 @@ async def bot_moved(update: ChatMemberUpdated, bot: Bot) -> None:
     if update.chat.type in chats.GROUPS:
         await telegram_groups.bot_moved(update, bot)
     admin, was = status in ADMIN, update.old_chat_member.status in ADMIN
+    if update.chat.type == "channel":
+        if admin:
+            await chats.saw_channel(update.chat.id, update.chat.title)
+        else:
+            await db.run("DELETE FROM bot_channels WHERE chat_id = ?", update.chat.id)
     if admin == was:
         return
     title = esc(update.chat.title or "القناة")
@@ -100,4 +105,5 @@ async def bot_moved(update: ChatMemberUpdated, bot: Bot) -> None:
                      f"📢 صرت أدمن بـ <b>{title}</b>.\n\nتريدها اشتراك إجباري؟ الطلاب ما يدخلون البوت إلا يشتركون بيها.\n"
                      "<i>التمويل: تحدد عدد، ولما يشتركون بيها هالعدد من البوت تنشال وحدها.</i>",
                      kb(btn("➕ إي، ضيفها اشتراك دائم", f"ch_add_{update.chat.id}"),
+                        btn("📣 خليها قناة البوت الرسمية", f"hc_set_{update.chat.id}"),
                         btn("💰 موّلها بعدد محدد", f"promo_pick_{update.chat.id}"), btn("لا", "ch_add_no")))

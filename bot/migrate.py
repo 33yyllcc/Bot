@@ -113,6 +113,16 @@ CREATE TABLE IF NOT EXISTS decks (
 CREATE TABLE IF NOT EXISTS cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, deck_id INTEGER, front TEXT, back TEXT, box INTEGER DEFAULT 0, due TEXT,
     seen INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS channel_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, chat_id INTEGER, ids TEXT, note TEXT, by_id INTEGER, at INTEGER,
+    options TEXT, status TEXT DEFAULT 'sent');
+CREATE TABLE IF NOT EXISTS countdowns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, target INTEGER, began INTEGER, by_id INTEGER, note TEXT,
+    pin INTEGER DEFAULT 1, next_at INTEGER DEFAULT 0, done INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS countdown_places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, countdown_id INTEGER, chat_id INTEGER, message_id INTEGER,
+    inline_id TEXT UNIQUE, title TEXT);
+CREATE TABLE IF NOT EXISTS bot_channels (chat_id INTEGER PRIMARY KEY, title TEXT);
 CREATE TABLE IF NOT EXISTS chats (
     chat_id INTEGER PRIMARY KEY, title TEXT, active INTEGER DEFAULT 1, hidden INTEGER DEFAULT 0, added_by INTEGER,
     added_at INTEGER, study INTEGER DEFAULT 25, rest INTEGER DEFAULT 5, rounds INTEGER DEFAULT 4,
@@ -203,6 +213,10 @@ CREATE INDEX IF NOT EXISTS idx_points_user ON points_log(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_buddy_requests ON buddy_requests(to_id, status);
 CREATE INDEX IF NOT EXISTS idx_group_requests ON group_requests(group_id, status);
 CREATE INDEX IF NOT EXISTS idx_capsules_due ON time_capsules(is_opened, open_date);
+CREATE INDEX IF NOT EXISTS idx_study_history_day ON study_history(session_date, user_id);
+CREATE INDEX IF NOT EXISTS idx_channel_posts ON channel_posts(status, at);
+CREATE INDEX IF NOT EXISTS idx_countdowns_due ON countdowns(done, next_at);
+CREATE INDEX IF NOT EXISTS idx_countdown_places ON countdown_places(countdown_id);
 CREATE INDEX IF NOT EXISTS idx_rooms_phase ON rooms(phase, ends_at);
 CREATE INDEX IF NOT EXISTS idx_rooms_chat ON rooms(chat_id, ended_at);
 CREATE INDEX IF NOT EXISTS idx_rooms_ended ON rooms(ended_at);

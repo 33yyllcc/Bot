@@ -7,13 +7,26 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import FSInputFile
 
-from bot import backup, broadcaster, clock, contests, people, plans, room_board, rooms, study, syllabus
+from bot import (
+    backup,
+    broadcaster,
+    channel,
+    clock,
+    contests,
+    countdowns,
+    people,
+    plans,
+    reports,
+    room_board,
+    study,
+    syllabus,
+)
 from bot.broadcaster import in_background, send_paced
 from bot.config import config
 from bot.database import db
 from bot.handlers import telegram_groups
 from bot.store import store
-from bot.ui import HOME, btn, count, esc, kb, nick, notify, rtl, send_long, short_name
+from bot.ui import HOME, btn, count, esc, kb, notify, send_long, short_name
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +104,8 @@ async def tidy(_: Bot) -> None:
     await backup.make_daily()
     await broadcaster.tidy()
     await contests.tidy()
+    await channel.tidy()
+    await countdowns.tidy()
     await syllabus.tidy()
     await db.run("DELETE FROM counters WHERE day != '' AND day < ?", clock.day(-7))
     await db.run("DELETE FROM points_log WHERE day < ?", clock.day(-400))
@@ -131,36 +146,10 @@ async def streaks(bot: Bot) -> None:
         user_id, texts[user_id], reply_markup=kb([btn("⭐ تحدي اليوم", "daily_open"), HOME])))
 
 
-async def champions(bot: Bot) -> None:
-    """كل جمعة: أبطال الأسبوع يوصلون للكل، حتى الأسبوع الجديد يبدي بحماس."""
-    if clock.today().weekday() != 4:
-        return
-    top = await db.slow.all(
-        """SELECT u.full_name AS name, SUM(p.amount) AS total FROM points_log p JOIN users u ON u.user_id = p.user_id
-           WHERE p.day >= ? AND u.is_registered = 1 AND u.show_in_leaderboard = 1
-           GROUP BY u.user_id ORDER BY total DESC, u.user_id LIMIT 3""", clock.day(-6))
-    if not top:
-        return
-    lines = ["🏆 <b>أبطال هالأسبوع</b> 🇮🇶", ""]
-    lines += [f"{medal} {nick(short_name(row['name']), 30)} · <b>{count(row['total'], 'point')}</b>"
-              for medal, row in zip("🥇🥈🥉", top, strict=False)]
-    if best := await rooms.top(7, 1):
-        tier = rooms.tier_of(best[0]["minutes"])[0]
-        lines += ["", f"👥 أقوى سشن: <b>{esc(room_board.name_of(best[0]))}</b> · {tier.icon} تير {tier.letter}"]
-    if strong := await rooms.top_chats(7, 1):
-        lines.append(f"💬 أقوى كروب: <b>{esc(strong[0]['title'])}</b> · {strong[0]['minutes']:,} دقيقة")
-    lines += ["", "عاشت إيدهم 👏 الأسبوع الجديد يبدي هسه، ومكانك بيناتهم ينتظرك."]
-    users = [row["user_id"] for row in await db.all(
-        "SELECT user_id FROM users WHERE daily_alerts = 1 AND is_registered = 1 AND is_blocked = 0")]
-    await send_paced(bot, users, lambda user_id: bot.send_message(
-        user_id, rtl("\n".join(lines)), reply_markup=kb(
-            btn("👥 سشن جماعي", "rooms_menu"),
-            [btn("🏆 شوف مركزك", "leaderboard_week"), btn("🎁 ادعُ ربعك", "invite_menu")])))
-
-
-JOBS = [(4, "tidy", tidy), (5, "backup_home", backup_home), (8, "morning", morning), (9, "birthdays", birthdays),
-        (15, "syllabus", syllabus.remind), (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules),
-        (19, "champions", champions), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
+JOBS = [(4, "tidy", tidy), (5, "backup_home", backup_home), (8, "channel_hello", channel.hello), (8, "morning", morning),
+        (9, "birthdays", birthdays), (15, "syllabus", syllabus.remind), (17, "channel_quiz", channel.quiz),
+        (17, "exams_coming", plans.exams_coming), (18, "capsules", capsules), (19, "champions", reports.week),
+        (20, "champions_month", reports.month), (20, "harvest", telegram_groups.harvest), (20, "scold", scold),
         (21, "streaks", streaks)]
 
 
@@ -180,7 +169,8 @@ async def start_jobs(bot: Bot) -> None:
         in_background(job(bot))
 
 
-EACH_ROUND = (study.tick, room_board.tick, telegram_groups.daily, contests.tick, plans.tick, start_jobs)
+EACH_ROUND = (study.tick, room_board.tick, telegram_groups.daily, contests.tick, plans.tick, channel.tick,
+              countdowns.tick, start_jobs)
 
 
 async def run(bot: Bot) -> None:

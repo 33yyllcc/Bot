@@ -17,12 +17,13 @@ from aiogram.exceptions import TelegramAPIError
 from bot.broadcaster import in_background
 from bot.config import ROOT, config
 from bot.store import store
-from bot.ui import HOME, back, clip, esc, kb
+from bot.ui import HOME, LINE, back, esc, kb
 
 RESULT = Path("/var/lib/bait-update/result")  # يكتبه السيرفر، والبوت يقراه بس
 REQUEST = "update-request"
 WAIT = 15 * 60
 NEWS = ROOT / "CHANGES.md"
+ADMIN_PART = "للإدارة:"
 
 SAID = {
     "same": "✅ عندك آخر نسخة، ماكو شي جديد.",
@@ -53,6 +54,46 @@ def news() -> list[tuple[str, str]]:
     except OSError:
         return []
     return [(title.strip(), body.strip()) for title, body in re.findall(r"^## (.+)\n((?:(?!## ).*\n?)*)", text, re.M)]
+
+
+def items(body: str, admin: bool = False) -> list[tuple[str, str, str]]:
+    """[(الرمز، العنوان، الشرح)]. اللي وراء سطر «للإدارة:» يطلع للمالك بس، وما ينزل بالقناة."""
+    public, _, inside = body.partition(f"{ADMIN_PART}\n")
+    found = []
+    for line in (public + ("\n" + inside if admin else "")).split("\n"):
+        if not (line := line.strip().removeprefix("•").strip()):
+            continue
+        mark, _, rest = line.partition(" ")
+        if not rest or re.search(r"\w", mark):  # السطر ما يبدي برمز
+            mark, rest = "▪️", line
+        title, colon, about = rest.partition(": ")
+        found.append((mark, title, about) if colon and len(title) <= 70 else (mark, "", rest))
+    return found
+
+
+def pretty(body: str, admin: bool = False, room: int = 3200) -> str:
+    """كل شغلة: عنوانها عريض، وشرحها تحته بإطار. اللي ما يكفيله مكان ينكتب عدده."""
+    lines, used, parts = [], 0, items(body, admin)
+    for place, (mark, title, about) in enumerate(parts):
+        used += len(title) + len(about) + 8
+        if used > room:
+            lines.append(f"➕ <i>وبعد {len(parts) - place} تحسينات ثانية</i>")
+            break
+        if title:
+            lines.append(f"{mark} <b>{esc(title)}</b>\n<blockquote>{esc(about)}</blockquote>")
+        else:
+            lines.append(f"{mark} {esc(about)}")
+    return "\n".join(lines)
+
+
+def poster(title: str, body: str) -> str:
+    """منشور القناة: شنو صار وشنو سوينا بهالنسخة. فارغ إذا كلها شغلات للإدارة."""
+    number, _, day = title.partition(" (")
+    if not (news := pretty(body)):
+        return ""
+    when = f" · {esc(day.rstrip(')'))}" if day else ""
+    return "\n".join(["🆕 <b>نزل تحديث جديد للبوت!</b>", f"<i>النسخة {esc(number)}{when}</i>", LINE,
+                      "شنو صار وشنو سوينا 👇", "", news, LINE, "🚀 كلها شغّالة هسه. ادخل وجربها 👇"])
 
 
 def version() -> str:
@@ -99,5 +140,7 @@ def done_text(before: str) -> str:
     for title, body in news():
         if title == before:
             break
-        fresh.append(f"<b>{esc(title)}</b>\n{esc(clip(body, 700))}")
-    return "🎉 <b>تحدّث البوت!</b>\n\n" + ("\n\n".join(fresh[:4]) if fresh else "تصليحات وتحسينات صغيرة.")
+        fresh.append((title, body))
+    fresh, room = fresh[:4], 3000 // max(min(len(fresh), 4), 1)
+    lines = [f"📦 <b>{esc(title)}</b>\n{pretty(body, admin=True, room=room)}" for title, body in fresh]
+    return f"🎉 <b>تحدّث البوت!</b>\n{LINE}\n" + (f"\n{LINE}\n".join(lines) if fresh else "تصليحات وتحسينات صغيرة.")

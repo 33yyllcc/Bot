@@ -143,7 +143,7 @@ async def test_a_whole_contest(world, group, hands):
     assert "اللاعبين: <b>3</b>" in text and "نسبة الصح: <b>60%</b>" in text
     assert "👑 الفائز: <b>Sara</b>" in text and group.buttons() == [
         "🔁 نفس المادة", "🧠 مادة ثانية", "🚀 سشن دراسي", "⚡ تدرب وحدك"]
-    assert (await score(10), await score(11)) == (points[0] + 8, points[1] + 13)  # 10 + 3 للفائز
+    assert (await score(10), await score(11)) == (points[0] + 4, points[1] + 8)  # نقطة لكل جوابين، و3 للفائز
     assert "بطل المسابقة" in group.sara.everything() and "بطل المسابقة" not in group.ali.everything()
     assert await mistakes.due_count(10) == 2 and not await mistakes.due_count(12)
     top = await group.say(group.ali, "توب السشنات")

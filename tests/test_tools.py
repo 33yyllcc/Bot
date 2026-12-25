@@ -73,10 +73,10 @@ async def test_quick_exam_mixes_the_subject_and_has_a_daily_cap(world, ali):
     start = (await db.one("SELECT * FROM users WHERE user_id = 10"))["total_points"]
     await solve(ali, right=True, times=10)
     result = ali.found("10 من 10")
-    assert "+10 نقاط" in result.text and not any("تحدَّ" in b.text for b in ali.buttons(result))
+    assert "+5 نقاط" in result.text and not any("تحدَّ" in b.text for b in ali.buttons(result))
     await ali.press("quick_go_all")
     await solve(ali, right=True, times=10)
-    assert (await db.one("SELECT * FROM users WHERE user_id = 10"))["total_points"] == start + 10  # حد اليوم
+    assert (await db.one("SELECT * FROM users WHERE user_id = 10"))["total_points"] == start + 5  # حد اليوم
     assert not await db.value("SELECT COUNT(*) FROM scores_history")  # ما ياخذ مكان «أول محاولة»
     await ali.press("quick_go_s99")
     assert "ماكو أسئلة" in ali.alerts[-1]
@@ -179,7 +179,7 @@ async def test_day_goal(world, ali):
     for _ in range(2):
         await points.celebrate(world.bot, 10)
     assert ali.everything().count("كملت هدف اليوم: ساعة وحدة دراسة") == 1
-    assert (await db.one("SELECT * FROM users WHERE user_id = 10"))["total_points"] == before + 5
+    assert (await db.one("SELECT * FROM users WHERE user_id = 10"))["total_points"] == before + points.GOAL_POINTS
     await ali.press("timer_menu")
     assert "✅ كملته" in ali.screen
     await ali.press("goal_set_7")  # رقم مو من الخيارات

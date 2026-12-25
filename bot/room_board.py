@@ -391,7 +391,7 @@ async def _tell(bot: Bot, room, rows: list[dict], event: str) -> None:
             with contextlib.suppress(TelegramAPIError):
                 await bot.delete_message(user_id, old)
     if over:
-        giant = room["phase"] == "done" and rooms.tier_of(room["minutes"])[0] is rooms.TIERS[0]
+        giant = room["phase"] == "done" and room["minutes"] >= rooms.GIANT
         for user_id in here:
             await points.celebrate(bot, user_id, *(["a54"] if giant and here[user_id]["finished"] else []))
 

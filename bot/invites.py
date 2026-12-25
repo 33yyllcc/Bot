@@ -14,9 +14,9 @@ from bot.database import db
 from bot.texts import BRAND
 from bot.ui import HOME, btn, count, esc, kb, notify, short_name
 
-INVITER_POINTS = 10  # لصاحب الرابط عن كل طالب جديد
-NEWCOMER_POINTS = 5  # هدية البداية للي جاي من دعوة
-PAID_A_DAY = 10  # دعوات تنطي نقاط باليوم. اللي فوگها تنحسب بالعدد بس، حتى الحسابات الوهمية ما تصير طريق للنقاط
+INVITER_POINTS = 5  # لصاحب الرابط عن كل طالب جديد
+NEWCOMER_POINTS = 3  # هدية البداية للي جاي من دعوة
+PAID_A_DAY = 5  # دعوات تنطي نقاط باليوم. اللي فوگها تنحسب بالعدد بس، حتى الحسابات الوهمية ما تصير طريق للنقاط
 SHIELD_AT = (3, 10)  # درع ستريك هدية عند هالأعداد
 BADGES_AT = {1: "a49", 5: "a50", 20: "a51"}
 

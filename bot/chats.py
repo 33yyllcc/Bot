@@ -93,6 +93,28 @@ async def moved(old_id: int, new_id: int) -> None:
         await db.run("UPDATE contests SET chat_id = ? WHERE chat_id = ?", new_id, old_id)
 
 
+async def saw_channel(chat_id: int, title: str | None) -> None:
+    """البوت أدمن بهالقناة: تطلع جاهزة بالاختيار (قناة البوت، العد التنازلي)."""
+    await db.run("""INSERT INTO bot_channels (chat_id, title) VALUES (?, ?)
+                    ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title""", chat_id, (title or "قناة")[:120])
+
+
+async def channels() -> list[dict]:
+    """القنوات اللي نعرف البوت بيها: اللي صار أدمن بيها، وقنوات الاشتراك."""
+    found = {row["chat_id"]: row["title"] for row in await db.all("SELECT * FROM bot_channels ORDER BY title")}
+    for row in await db.all("SELECT channel_id, title FROM channels ORDER BY rowid"):
+        if str(row["channel_id"]).lstrip("-").isdigit():
+            found.setdefault(int(row["channel_id"]), row["title"] or "قناة")
+    return [{"chat_id": chat_id, "title": title} for chat_id, title in found.items()]
+
+
+async def outlets() -> list[dict]:
+    """كل مكان يگدر البوت يكتب بيه: القنوات أول، وبعدها الكروبات."""
+    groups = await db.all("SELECT chat_id, title FROM chats WHERE active = 1 ORDER BY title, chat_id")
+    return ([{"id": row["chat_id"], "title": row["title"], "channel": True} for row in await channels()]
+            + [{"id": row["chat_id"], "title": row["title"], "channel": False} for row in groups])
+
+
 async def _ask(bot: Bot, chat_id: int) -> frozenset[int]:
     try:
         found = frozenset(member.user.id for member in await bot.get_chat_administrators(chat_id))

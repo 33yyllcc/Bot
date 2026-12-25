@@ -19,7 +19,7 @@ async def test_open_share_and_run_a_session(world, ali, hands):
     await ali.say("/session")
     await ali.tap("افتح سشن جديد")
     await ali.tap("25/5 × 4")
-    assert "جاهز: سشن Ali" in ali.screen and "4 جولات × 25 دقيقة" in ali.screen and "12 نقطة" in ali.screen
+    assert "جاهز: سشن Ali" in ali.screen and "4 جولات × 25 دقيقة" in ali.screen and "4 نقاط" in ali.screen
     share = ali.buttons()[0]
     code = await code_of()
     assert share.switch_inline_query_chosen_chat.query == code and share.switch_inline_query_chosen_chat.allow_group_chats
@@ -47,10 +47,10 @@ async def test_open_share_and_run_a_session(world, ali, hands):
         await world.tick()
     result = ali.found("عاشت إيدك")
     assert "درست <b>100 دقيقة</b>" in result.text and "جائزة الإكمال" in result.text
-    assert "الأكثر تفاعل" in result.text and "تير C" in result.text
+    assert "الأكثر تفاعل" in result.text and "تير D" in result.text
     assert world.tg.effects[result.message_id]  # قصاصات
     points = (await people.get(10))["total_points"]
-    assert points == 6 + 12 + 4  # 100 دقيقة = 6، والإكمال 12، وتير C يزيد 4
+    assert points == 3 + 4 + 1  # 100 دقيقة = 3، والإكمال 4، وتير D يزيد 1
 
 
 async def signs_up(phone, name: str) -> None:
@@ -186,7 +186,7 @@ async def test_group_session_from_the_words(world, ali, hands):
     await world.tick()
     hands(50)
     await world.tick()
-    assert "خلص سشن كروب السادس" in group.screen and "تير C" in group.screen and "سشن ثاني" in group.buttons()[0]
+    assert "خلص سشن كروب السادس" in group.screen and "تير D" in group.screen and "سشن ثاني" in group.buttons()[0]
     await group.press(hasan, "سشن ثاني")
     assert "الكيمياء" in group.screen and "يبدي بعد" in group.screen
     await group.say(boss, "الغي السشن")

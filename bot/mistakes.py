@@ -8,7 +8,7 @@ from bot.database import db
 
 STEPS = (0, 2, 7)  # أيام قبل كل مراجعة
 A_TIME = 10
-A_DAY = 10  # نقاط تصحيح الأخطاء باليوم: الغلط بالقصد وتصحيحه ما يصير طريق للنقاط
+A_DAY = 5  # نقاط تصحيح الأخطاء باليوم: الغلط بالقصد وتصحيحه ما يصير طريق للنقاط
 
 _WHERE = """FROM mistakes m JOIN questions q ON q.id = m.question_id JOIN quizzes z ON z.id = q.quiz_id
             LEFT JOIN topics t ON t.id = z.topic_id LEFT JOIN chapters c ON c.id = COALESCE(z.chapter_id, t.chapter_id)

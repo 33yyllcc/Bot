@@ -238,6 +238,21 @@ def time_in(text: str) -> int | None:
     return int(min(one if one > now else one + timedelta(days=1) for one in moments).timestamp())
 
 
+def moment_in(text: str) -> int | None:
+    """تاريخ وياه وقت: «01/06/2027» أو «01/06/2027 8:30 ص». بدون وقت = أول اليوم. بدون ص/م: الصبح."""
+    day, _, hour = text.strip().partition(" ")
+    when = date_in(day)
+    if not when:
+        return None
+    clean = hour.strip().translate(ARABIC_DIGITS)
+    match = re.fullmatch(_HOUR + r"\s*(\S+)?", clean) if clean else None
+    found = _hours(*match.groups()) if match else None
+    if clean and not found:
+        return None
+    hours, minute = found or ([0], 0)
+    return int(datetime(when.year, when.month, when.day, hours[0], minute, tzinfo=clock.BAGHDAD).timestamp())
+
+
 def lesson_in(line: str) -> tuple[str, str] | None:
     """«4 م كيمياء» أو «8:30 فيزياء» ← (16:00، كيمياء). بدون ص/م نحسبها بعد الظهر، لأن الدراسة بعد الدوام."""
     match = re.fullmatch(_HOUR + r"\s*(\S+)?\s+(.+)", line.strip().translate(ARABIC_DIGITS))

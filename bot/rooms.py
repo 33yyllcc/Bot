@@ -33,9 +33,9 @@ CHEER_EVERY = 60
 REMIND = 5 * 60  # سشن إله موعد: تذكير قبله
 
 BONUS_EVERY = 25  # دقيقة
-BONUS_POINTS = 3
-BONUS_TOP = 30
-BONUS_A_DAY = 60
+BONUS_POINTS = 1
+BONUS_TOP = 10
+BONUS_A_DAY = 20
 BONUS_SHARE = 0.8
 
 LIVE = "('wait', 'study', 'rest', 'paused')"
@@ -49,10 +49,11 @@ class Tier(NamedTuple):
     bonus: int = 0  # نقاط فوگ جائزة الإكمال، لكل واحد كمل
 
 
-TIERS = (Tier("S", 3000, "👑", 15), Tier("A", 1200, "💎", 10), Tier("B", 500, "🚀", 7), Tier("C", 200, "⚡", 4),
-         Tier("D", 60, "🌱", 2))
-CHAT_TIERS = (Tier("S", 12000, "👑"), Tier("A", 5000, "💎"), Tier("B", 1800, "🚀"), Tier("C", 600, "⚡"),
-              Tier("D", 150, "🌱"))  # الكروب بأسبوع كامل
+TIERS = (Tier("SS", 40000, "🔱", 12), Tier("S", 15000, "👑", 9), Tier("A", 5000, "💎", 6), Tier("B", 1500, "🚀", 4),
+         Tier("C", 500, "⚡", 2), Tier("D", 150, "🌱", 1))
+GIANT = TIERS[1].need  # تير S أو فوگه
+CHAT_TIERS = (Tier("SS", 120000, "🔱"), Tier("S", 50000, "👑"), Tier("A", 18000, "💎"), Tier("B", 6000, "🚀"),
+              Tier("C", 2000, "⚡"), Tier("D", 500, "🌱"))  # الكروب بأسبوع كامل
 
 
 def tier_of(minutes: int, tiers: tuple[Tier, ...] = TIERS) -> tuple[Tier | None, Tier | None]:
@@ -247,7 +248,7 @@ async def _pay(room_id: int, user_id: int | None = None) -> None:
             f"SELECT * FROM room_people WHERE room_id = ? AND seconds >= ? AND seconds / 60 > paid {only}",
             room_id, PAY_FROM, *([user_id] if user_id else [])):
         minutes = row["seconds"] // 60 - row["paid"]
-        gained = await study.credit(row["user_id"], minutes, before=row["paid"])
+        gained = await study.credit(row["user_id"], minutes)
         await db.run("UPDATE room_people SET paid = paid + ?, points = points + ? WHERE room_id = ? AND user_id = ?",
                      minutes, gained, room_id, row["user_id"])
 

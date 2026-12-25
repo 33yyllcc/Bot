@@ -87,7 +87,7 @@ async def quick_screen(event) -> None:
         return
     cells = [btn(f"📘 {clip(row['name'], 20)}", f"quick_{row['code']}") for row in rows]
     await show(event, f"⚡ <b>امتحان سريع</b>\n\n{QUICK} أسئلة عشوائية من المادة اللي تختارها، تخلصهن بدقايق.\n"
-                     f"⭐ نقطة لكل جواب صح (لحد {QUICK_A_DAY} باليوم)، واللي تغلط بيه ينحفظ بـ «أخطائي».\n\nأي مادة؟",
+                     f"⭐ نقطة لكل جوابين صح (لحد {QUICK_A_DAY} باليوم)، واللي تغلط بيه ينحفظ بـ «أخطائي».\n\nأي مادة؟",
                kb(btn("🎲 من كل المواد", "quick_go_all") if len(rows) > 1 else None,
                   *[cells[i:i + 2] for i in range(0, len(cells), 2)], [btn("🧠 أخطائي", "mist_menu"), HOME]))
 

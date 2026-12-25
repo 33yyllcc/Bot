@@ -2,7 +2,7 @@
 
 from urllib.parse import unquote
 
-from bot import clock, invites, membership, points, scheduler
+from bot import clock, invites, membership, points, reports, scheduler
 from bot.database import db
 from tests.conftest import add_quiz
 
@@ -34,7 +34,7 @@ async def test_invite_link_rewards_both_once(world, ali):
     assert await db.value("SELECT total_points FROM users WHERE user_id = 10") == invites.INVITER_POINTS
     assert await db.value("SELECT invited_by FROM users WHERE user_id = 10") is None
     await ali.press("invite_menu")
-    assert "دعوت: <b>طالب واحد</b>" in ali.screen and "كسبت: <b>10 نقاط</b>" in ali.screen
+    assert "دعوت: <b>طالب واحد</b>" in ali.screen and "كسبت: <b>5 نقاط</b>" in ali.screen
     assert "أكثر الداعين" in await ali.press("leaderboard_invites") and "دعوة وحدة</b> (إنت)" in ali.screen
 
 
@@ -126,11 +126,11 @@ async def test_streak_reminder_and_weekly_champions(world, ali, at):
     await points.award(10, 30, "exam")
     await points.award(12, 7, "exam")
     at("2026-12-24 19:10")  # خميس: ماكو
-    await scheduler.champions(world.bot)
-    assert "أبطال" not in ali.everything()
+    await reports.week(world.bot)
+    assert "حصاد" not in ali.everything()
     at("2026-12-25 19:10")  # جمعة
-    await scheduler.champions(world.bot)
-    assert "🥇 علي حسين · <b>30 نقطة</b>" in ali.screen and "🥈 حسن كريم" in ali.screen and "أبطال" not in quiet.everything()
+    await reports.week(world.bot)
+    assert "🥇 علي حسين · <b>30 نقطة</b>\n🥈 حسن كريم" in ali.everything() and "حصاد" not in quiet.everything()
 
 
 async def test_home_menu_has_every_section_in_a_tidy_order(world, ali):

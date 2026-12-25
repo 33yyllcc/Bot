@@ -1,8 +1,9 @@
 """توب السشنات، التيرات، صفحة السشن، والسشن اليومي وحصاد الأسبوع بالكروبات."""
 
-from bot import clock, kept, rooms, scheduler
+from bot import clock, kept, reports, rooms
 from bot.database import db
 from bot.handlers import telegram_groups
+from tests.conftest import seen
 
 
 async def finished(title: str, minutes: dict[int, int], kind: str = "bot", days_ago: int = 0,
@@ -26,18 +27,18 @@ async def test_tops_tiers_and_the_page_of_a_session(world, ali):
     await finished("سشن صغير", {10: 30})  # أقل من تير D: ما يدخل التوب
     await finished("القديم", {11: 900}, days_ago=30)
     await ali.press("rooms_top")
-    assert "👑S · <b>أبطال &lt;الفيزياء&gt;</b>" in ali.screen and "3,350 دقيقة · 4 طلاب" in ali.screen
+    assert "🚀B · <b>أبطال &lt;الفيزياء&gt;</b>" in ali.screen and "3,350 دقيقة · 4 طلاب" in ali.screen
     assert "سشن صغير" not in ali.screen and "القديم" not in ali.screen
     await ali.tap("كل الوقت")
-    assert "🥈 🚀B · <b>القديم</b>" in ali.screen
+    assert "🥈 ⚡C · <b>القديم</b>" in ali.screen
     await ali.tap("شنو التير")
-    assert "من 3,000 دقيقة" in ali.screen and "تير الكروب" in ali.screen
+    assert "من 15,000 دقيقة" in ali.screen and "تير الكروب" in ali.screen
     await ali.press("rooms_top_people")
     assert "🥇 طالب10" in ali.screen and "(إنت)" in ali.screen and "طالب12" not in ali.screen and "طالب77" not in ali.screen
     await ali.press(f"rooms_page_{big}")
     assert "🥇 <b>طالب10</b> (إنت) · 1700 د" in ali.screen
     assert "🥈 <b>طالب11</b>" in ali.screen and "طالب12" not in ali.screen
-    assert "وياهم طالبين ما يحبون يبين اسمهم" in ali.screen and "تير S" in ali.screen
+    assert "وياهم طالبين ما يحبون يبين اسمهم" in ali.screen and "تير B" in ali.screen
     assert not any("اخفيه" in b.text for b in ali.buttons())
     # المالك يخفي سشن اسمه مو مناسب
     boss = await world.phone(1, "Boss").register("مصطفى علي حسن")
@@ -57,7 +58,7 @@ async def test_top_groups_and_a_running_session(world, ali, hands):
         await db.run("INSERT INTO chats (chat_id, title, added_at) VALUES (?, ?, 0)", chat_id, title)
         await finished(title, {10: minutes}, "group", chat_id=chat_id)
     await ali.press("rooms_top_chats")
-    assert "🥇 💎A · <b>كروب الأوائل</b>" in ali.screen and "🥈 ⚡C · <b>كروب &lt;ثاني&gt;</b>" in ali.screen
+    assert "🥇 🚀B · <b>كروب الأوائل</b>" in ali.screen and "🥈 🌱D · <b>كروب &lt;ثاني&gt;</b>" in ali.screen
     await db.run("UPDATE chats SET hidden = 1 WHERE chat_id = -1")
     kept.forget()
     await ali.press("rooms_top_chats")
@@ -66,6 +67,7 @@ async def test_top_groups_and_a_running_session(world, ali, hands):
     await ali.press("rm_go_90_20_2")
     room = await db.one("SELECT * FROM rooms ORDER BY id DESC LIMIT 1")
     await rooms.begin(room["id"])
+    await db.run("UPDATE room_people SET seconds = 6000 WHERE room_id = ?", room["id"])  # 100 دقيقة قبل
     hands(70)
     await ali.press("rooms_top")
     assert "سشن Ali</b> 🟢" in ali.screen
@@ -138,7 +140,8 @@ async def test_friday_brings_the_week_to_everyone(world, ali, hands):
     before = len(quiet.messages)
     await finished("كروب السادس", {10: 700}, "group", chat_id=group.id)
     await db.run("INSERT INTO points_log (user_id, amount, reason, day) VALUES (10, 50, 'exam', ?)", clock.day())
-    await scheduler.champions(world.bot)
-    assert "أقوى سشن: <b>سشن كروب السادس</b> · 🚀 تير B" in ali.screen and "أقوى كروب" in ali.screen
+    await reports.week(world.bot)
+    text = seen(ali.found("حصاد الأسبوع").text)
+    assert "أعلى تير: <b>سشن كروب السادس</b> · ⚡ تير C" in text and "أقوى كروب" in text
     await telegram_groups.harvest(world.bot)
     assert "حصاد الأسبوع" in group.screen and "11 ساعة و40 دقيقة" in group.screen and len(quiet.messages) == before
