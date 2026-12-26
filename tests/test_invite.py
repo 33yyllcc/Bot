@@ -2,9 +2,9 @@
 
 from urllib.parse import unquote
 
-from bot import clock, invites, membership, points, reports, scheduler
+from bot import clock, invites, kept, membership, points, reports, scheduler
 from bot.database import db
-from tests.conftest import add_quiz
+from tests.conftest import add_quiz, seen
 
 
 async def newcomer(world, user_id: int, payload: str, name: str = "سارة أحمد علي"):
@@ -33,8 +33,10 @@ async def test_invite_link_rewards_both_once(world, ali):
     await ali.say(f"/start r_{await invites.ref_of(11)}")  # مسجل من قبل: ما ينحسب لأحد
     assert await db.value("SELECT total_points FROM users WHERE user_id = 10") == invites.INVITER_POINTS
     assert await db.value("SELECT invited_by FROM users WHERE user_id = 10") is None
+    kept.forget()
     await ali.press("invite_menu")
-    assert "دعوت: <b>طالب واحد</b>" in ali.screen and "كسبت: <b>5 نقاط</b>" in ali.screen
+    assert "إنت داعي: <b>طالب واحد</b>" in ali.screen and "كسبت: <b>5 نقاط</b>" in ali.screen
+    assert "توب الدعوات" in ali.screen and "🥇 علي حسين · <b>دعوة وحدة</b> (إنت)" in seen(ali.screen)
     assert "أكثر الداعين" in await ali.press("leaderboard_invites") and "دعوة وحدة</b> (إنت)" in ali.screen
 
 
@@ -142,3 +144,21 @@ async def test_home_menu_has_every_section_in_a_tidy_order(world, ali):
                     ["⚙️ الإعدادات", "ℹ️ عن البوت"]]
     styles = [[b.style for b in row] for row in ali.messages[-1].reply_markup.inline_keyboard]
     assert styles == [["primary"] * 2 if len(row) == 2 else ["success"] for row in rows]
+
+
+async def test_the_top_inside_the_invite_screen_has_no_limit(world, ali):
+    sara, omar = await newcomer(world, 11, "xx"), await newcomer(world, 12, "xx", "عمر خالد حسن")
+    assert "تكون أول واحد؟" in await sara.press("invite_menu")
+    rows = [(100_000 + number, 11 if number < 1000 else 12) for number in range(1040)]
+    for user_id, host in rows:
+        await db.run("""INSERT INTO users (user_id, full_name, is_registered, invited_by, invite_paid)
+                        VALUES (?, 'x', 1, ?, 1)""", user_id, host)
+    kept.forget()
+    screen = seen(await sara.press("invite_menu"))
+    assert "🥇 سارة أحمد · <b>1,000 دعوة</b> (إنت)" in screen and "🥈 عمر خالد · <b>40 دعوة</b>" in screen
+    assert "إنت داعي: <b>1,000 طالب</b>" in screen and "مركزك: <b>1</b>" in screen
+    assert "مركزك: <b>2</b>" in await omar.press("invite_menu")
+    await omar.press("tog_lead")  # خفى اسمه: ما يبين لأحد، وعدده يبقى إله
+    kept.forget()
+    assert "عمر خالد" not in await sara.press("invite_menu")
+    assert "إنت داعي: <b>40 طالب</b>" in await omar.press("invite_menu") and "إنت مخفي" in omar.screen

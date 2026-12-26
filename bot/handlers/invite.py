@@ -1,11 +1,12 @@
-"""ادعُ ربعك: رابط الطالب، شكد دعا، هديته الجاية، وتحدي صديق بامتحان أو بسؤال اليوم."""
+"""ادعُ ربعك: رابط الطالب، شكد دعا، هديته الجاية، توب الدعوات، وتحدي صديق بامتحان أو بسؤال اليوم."""
 
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery
 
 from bot import invites, people
 from bot.database import db
-from bot.ui import HOME, bar, btn, count, esc, kb, link, notify, short_name, show
+from bot.ranking import my_place, places, ranking
+from bot.ui import HOME, LINE, bar, btn, count, esc, kb, link, notify, rtl, short_name, show
 
 router = Router()
 
@@ -21,16 +22,20 @@ async def menu(call: CallbackQuery, bot: Bot, user) -> None:
              f"كل صديق يسجل من رابطك: إلك <b>+{count(invites.INVITER_POINTS, 'point')}</b>، "
              f"وإله <b>+{count(invites.NEWCOMER_POINTS, 'point')}</b> هدية بداية.",
              f"<i>النقاط لأول {invites.PAID_A_DAY} باليوم، والباقي ينحسبون بالعدد والهدايا.</i>", "",
-             f"👥 دعوت: <b>{count(done, 'student') if done else 'ولا واحد بعد'}</b>"
+             f"👥 إنت داعي: <b>{count(done, 'student') if done else 'ولا واحد بعد'}</b>"
              + (f"   ⭐ كسبت: <b>{count(earned, 'point')}</b>" if earned else "")]
     if coming := invites.next_gift(done):
         lines += [f"🎯 الهدية الجاية عند {coming[0]}: {coming[1]}", bar(done, coming[0])]
     else:
         lines.append("👑 أخذت كل هدايا الدعوات. إنت صانع جيل!")
-    lines += ["", "🔗 رابطك (اضغط عليه ينسخ):", f"<code>{url}</code>"]
-    await show(call, "\n".join(lines), kb(
+    top = places("invites", await ranking("invites"), user_id)
+    lines += ["", "🔗 رابطك (اضغط عليه ينسخ):", f"<code>{url}</code>",
+              LINE, "🏆 <b>توب الدعوات</b>", *(top or ["المراكز كلها فارغة. تكون أول واحد؟"])]
+    if done:
+        lines += ["", await my_place("invites", user)]
+    await show(call, rtl("\n".join(lines)), kb(
         link("📤 دز الدعوة لربعك", invites.share(url, invites.INVITE_TEXT)),
-        [btn("🏆 أكثر الداعين", "leaderboard_invites"), btn("🤝 ربعي", "partner_menu")], HOME))
+        [btn("🔄 حدّث التوب", "invite_menu"), btn("🤝 ربعي", "partner_menu")], HOME))
 
 
 def dare_key(quiz_id: int) -> str:

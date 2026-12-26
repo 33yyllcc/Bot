@@ -8,9 +8,9 @@ import pytest
 from aiogram.exceptions import TelegramRetryAfter
 from aiogram.methods import SendMessage
 
-from bot import backup, calm, clock, invites, kept, mistakes, people, points, rooms, scheduler
+from bot import backup, calm, clock, invites, kept, mistakes, people, points, ranking, rooms, scheduler
 from bot.database import db
-from bot.handlers import board, exams
+from bot.handlers import exams
 from bot.handlers.admin import promo, students
 from bot.store import store
 from tests.conftest import add_quiz
@@ -62,7 +62,7 @@ async def test_owner_stops_a_student_and_brings_them_back(world, ali, founder):
     await ali.say("/start")
     assert "حسابك موقوف" in ali.screen
     assert await rooms.join(room["id"], 10, "علي") == "kicked"
-    assert not await board.ranking("all") and await db.value("SELECT is_blocked FROM users WHERE user_id = 10") == 1
+    assert not await ranking.ranking("all") and await db.value("SELECT is_blocked FROM users WHERE user_id = 10") == 1
     await founder.press("stu_menu")
     await founder.tap("الموقوفين (1)")
     await founder.tap("علي حسين كريم")
@@ -234,4 +234,4 @@ async def test_places_count_ties_and_hidden_students_right(world, ali):
         await db.run("""INSERT INTO users (user_id, first_name, full_name, is_registered, total_points, show_in_leaderboard)
                         VALUES (?, 'x', 'طالب طالب', 1, ?, ?)""", user_id, total, show)
     kept.forget()
-    assert [await board.above("all", total) for total in (60, 50, 30, 5)] == [0, 0, 1, 3]
+    assert [await ranking.above("all", total) for total in (60, 50, 30, 5)] == [0, 0, 1, 3]
